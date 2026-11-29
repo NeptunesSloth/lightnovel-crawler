@@ -585,6 +585,8 @@ _READER_HTML = """<!DOCTYPE html>
     <p class="meta muted" id="novel-meta"></p>
     <p class="meta muted" id="novel-completeness" aria-live="polite"></p>
     <button id="getch-btn" class="hidden" style="margin-bottom:12px">⬇ Download all chapters</button>
+    <button id="peek-btn" class="hidden secondary" style="margin-bottom:12px" title="Shows the start of the first chapter, or its first pages, straight from the site. Nothing is saved.">👁 Look inside first</button>
+    <div id="peek-box" class="hidden" style="margin-bottom:14px"></div>
     <button id="repair-btn" style="margin-bottom:12px">Retry missing chapters and rebuild EPUB</button>
     <button id="repair-download" class="hidden" style="margin-bottom:12px">Download repaired EPUB</button>
     <button id="skip-btn" class="hidden secondary" style="margin-bottom:12px" title="These chapters were tried and could not be had (the site gives an empty page, or the chapter is only on another site). Do without them: the novel then counts as complete and its e-book is made without them.">Do without them</button>
@@ -984,7 +986,7 @@ _READER_HTML = """<!DOCTYPE html>
   }
 
   var els = {};
-  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","lib-clear","lib-cats",
+  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","peek-btn","peek-box","lib-clear","lib-cats",
    "lib-update","lib-status","lib-list","view-novel","novel-cover","novel-title","novel-meta","novel-tags",
    "novel-synopsis","continue-btn","heal-btn","heal-msg","chap-list","chap-more-wrap","chap-more",
    "view-reader","reader-title","reader-content","prev-btn","next-btn","reader-pos","font-up",
@@ -3016,6 +3018,34 @@ _READER_HTML = """<!DOCTYPE html>
       btn.textContent = "⬇ Downloading chapters…";
     });
   });
+  // A look at the first chapter, straight from the site, before downloading a
+  // novel that only has its details: nothing is saved.
+  els["peek-btn"].addEventListener("click", function () {
+    if (!current.novel) return;
+    var btn = this, box = els["peek-box"], novelId = current.novel.id;
+    btn.disabled = true; box.classList.remove("hidden"); box.textContent = "Fetching the first chapter from the site…";
+    api("/admin/peek?url=" + encodeURIComponent(current.novel.url)).then(function (r) {
+      if (!current.novel || current.novel.id !== novelId) return;  // another novel was opened meanwhile
+      box.textContent = "";
+      var what = document.createElement("p"); what.className = "meta muted";
+      what.textContent = r.pages.length ? r.chapter + ": the first " + r.pages.length + " of " + r.page_count + " pages" : r.chapter + ": how it starts";
+      box.appendChild(what);
+      if (r.pages.length) {
+        r.pages.forEach(function (src) {
+          var img = document.createElement("img"); img.src = src; img.alt = "";
+          img.style.cssText = "display:block;max-width:100%;margin:0 auto 6px";
+          box.appendChild(img);
+        });
+      } else {
+        var text = document.createElement("div");
+        text.style.cssText = "white-space:pre-wrap;max-height:60vh;overflow:auto;border:1px solid rgba(128,128,128,.35);padding:10px;border-radius:6px";
+        text.textContent = r.text + (r.more ? "\\n…" : "");
+        box.appendChild(text);
+      }
+    }).catch(function (e) {
+      box.textContent = "Could not look inside: " + (e && e.message ? e.message : e);
+    }).then(function () { btn.disabled = false; });
+  });
   els["repair-download"].addEventListener("click", function () {
     if (!current.novel) return;
     var novelId = current.novel.id;
@@ -3106,6 +3136,9 @@ _READER_HTML = """<!DOCTYPE html>
     els["getch-btn"].classList.toggle("hidden", !detailsOnly(novel));
     els["getch-btn"].disabled = false;
     els["getch-btn"].textContent = "⬇ Download all chapters";
+    els["peek-btn"].classList.toggle("hidden", !detailsOnly(novel));
+    els["peek-btn"].disabled = false;
+    els["peek-box"].classList.add("hidden"); els["peek-box"].textContent = "";
     refreshCompleteness(novel.id);
     renderNovelHeader(novel);
     maybeRefreshInfo(novel);

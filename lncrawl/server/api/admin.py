@@ -513,6 +513,19 @@ def clean_extras(
         raise ServerError(400, str(error)) from error
 
 
+@router.get("/peek", summary="A look at a novel's first chapter, nothing saved")
+def peek(
+    url: str = Query(description="The novel's link"),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import peek as peeking
+
+    try:
+        return peeking.look(user.id, url)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.get("/webp/preview", summary="Three pages of a manga as they are and as WebP")
 def webp_preview(
     title: str = Query(description="Part of the manga's title"),

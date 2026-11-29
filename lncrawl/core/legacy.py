@@ -17,7 +17,10 @@ class LegacyCrawler(BrowserTemplate):
         if isinstance(self.base_url, str):
             self.base_url = [self.base_url]
 
-        self.home_url = self.base_url[0]
+        # the site it was asked for, where it answers under several addresses:
+        # the first one listed used to stand for all, so a site download named
+        # one address and brought back novels under another
+        self.home_url = origin if origin and origin in self.base_url else self.base_url[0]
 
         super().__init__(
             origin=origin,

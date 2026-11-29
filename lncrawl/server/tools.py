@@ -94,6 +94,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     user-select: none; padding: 4px 0;
   }
   details > summary::-webkit-details-marker { display: none; }
+  details.fold > summary { font-size: 16px; font-weight: 600; color: var(--paper); }
   details > summary::before { content: "+ "; color: var(--faint); }
   details[open] > summary::before { content: "\\2212  "; }
   details > summary:hover { color: var(--paper); }
@@ -302,7 +303,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
       several links, one per line, to download a few at once.</p>
     <label for="one-urls">Novel link(s)</label>
     <textarea id="one-urls" rows="3" placeholder="https://novelsource.example/book/the-novel"></textarea>
-    <button id="one-start">Download</button>
+    <div class="row">
+      <button id="one-start">Download</button>
+      <button id="one-paste" class="secondary" title="Takes the link you copied and starts its download">Paste and download</button>
+      <button id="one-peek" class="secondary" title="Shows the start of the first chapter, or its first pages, straight from the site. Nothing is saved.">Look inside first</button>
+    </div>
+    <div id="one-peek-box" class="hidden" style="margin-top:12px"></div>
 
     <h2 style="margin-top:28px">Download a whole site</h2>
     <p class="hint">Paste a site's address and press Start. Every novel on it is found and
@@ -518,7 +524,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <div id="found-list"></div>
     </div>
 
-    <h3>Move the library to another drive</h3>
+    <details class="fold" id="fold-move" open>
+      <summary>Move the library to another drive</summary>
     <p class="hint">Everything is copied while you keep using the app (downloads pause), then it
       switches over by itself and removes the old copy. Nothing to close or reopen. Nothing is
       removed from the old place until the new one has it all.</p>
@@ -535,7 +542,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
       </div>
     </details>
 
-    <h3>Books on a drive that is not always plugged in</h3>
+    </details>
+    <details class="fold" id="fold-books">
+      <summary>Books on a drive that is not always plugged in</summary>
     <div id="books-box"><p class="hint">Sign in to see where the books are.</p></div>
     <div id="books-split" class="hidden">
       <p class="hint">For a library too big for this computer: the database, settings and every
@@ -573,7 +582,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <p class="hint">To keep just a few here, pick them in the Reader: Select, then "Keep on this computer".</p>
     </div>
 
-    <h3>Space</h3>
+    </details>
+    <details class="fold" id="fold-space" open>
+      <summary>Space</summary>
     <p class="hint" id="storage-line">Sign in to see disk usage.</p>
     <div id="storage-largest" class="muted"></div>
     <div class="row">
@@ -581,7 +592,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <button id="storage-clean" class="secondary" title="Deletes the ZIPs made by site downloads (your novels stay). Backups are kept.">Delete old ZIPs</button>
     </div>
 
-    <h3>Smaller manga pages</h3>
+    </details>
+    <details class="fold" id="fold-webp">
+      <summary>Smaller manga pages</summary>
     <p class="hint">Stores manga pages as WebP: the same picture in about a quarter to a third less
       space. It cannot be undone, so look first: name a manga and compare three of its pages.
       A very long page that WebP cannot hold stays as it is. E-books are still made with JPEG pages.</p>
@@ -601,13 +614,17 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
     <p class="muted" id="webp-text"></p>
 
-    <h3>Covers</h3>
+    </details>
+    <details class="fold" id="fold-covers">
+      <summary>Covers</summary>
     <p class="hint">A novel whose cover could not be downloaded gets a pattern of coloured
       shapes instead. This fetches those covers again from their sites.</p>
     <button id="covers-find" class="secondary" style="margin-top:0">Fetch missing covers</button>
     <p class="muted" id="covers-text"></p>
 
-    <h3>Clean up extras</h3>
+    </details>
+    <details class="fold" id="fold-extras">
+      <summary>Clean up extras</summary>
     <p class="hint">Duplicate novels are merged into their most complete copy (a copy with chapters
       the other lacks is kept). Older e-books of a novel go once a newer one is made. Leftovers are
       files nothing uses. Nothing on a drive that is not plugged in is touched.</p>
@@ -626,12 +643,16 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <p class="muted" id="extras-text"></p>
     </div>
 
-    <h3>Backup</h3>
+    </details>
+    <details class="fold" id="fold-backup">
+      <summary>Backup</summary>
     <p class="hint">One ZIP of the database and every downloaded novel, saved to the library's
       exports folder and your Desktop.</p>
     <button id="backup-btn" class="secondary" style="margin-top:0">Create a backup</button>
 
-    <h3>Read on your phone</h3>
+    </details>
+    <details class="fold" id="fold-phone">
+      <summary>Read on your phone</summary>
     <p class="hint">Shows a code to scan. Your phone has to be on the same Wi-Fi as this computer.</p>
     <button id="phone-btn" class="secondary" style="margin-top:0">Show the code</button>
     <div id="phone-box" class="hidden" style="margin-top:14px">
@@ -640,6 +661,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <p class="hint">Scan with your phone's camera, then sign in with the same email and
         password. If it doesn't load, allow the app through Windows Firewall.</p>
     </div>
+    </details>
   </section>
 
   <section class="pane" data-pane="alerts">
@@ -2252,9 +2274,59 @@ _TOOLS_HTML = """<!DOCTYPE html>
       .finally(function () { busy(btn, false); });
   });
 
+  document.getElementById("one-paste").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      log("This browser does not let a page read what you copied. Paste the link into the box and press Download.", "log-err");
+      return;
+    }
+    navigator.clipboard.readText().then(function (text) {
+      if (!/https?:[/][/]/i.test(text || "")) { log("What you copied is not a link (it starts with https://).", "log-err"); return; }
+      document.getElementById("one-urls").value = text.trim();
+      document.getElementById("one-start").click();
+    }).catch(function () {
+      log("The browser did not allow reading what you copied. Paste the link into the box and press Download.", "log-err");
+    });
+  });
+  // ---- A look inside before downloading ----
+  function showPeek(box, r) {
+    box.innerHTML = ""; box.classList.remove("hidden");
+    var head = document.createElement("div");
+    head.innerHTML = "<strong>" + esc(r.title) + "</strong> · " + r.chapters + " chapter(s)" + (r.manga ? " · manga" : "") +
+      (r.in_library ? " · already listed in your library" : "");
+    box.appendChild(head);
+    if (r.synopsis) { var syn = document.createElement("p"); syn.className = "muted"; syn.textContent = r.synopsis.slice(0, 500) + (r.synopsis.length > 500 ? "…" : ""); box.appendChild(syn); }
+    var what = document.createElement("div"); what.className = "muted"; what.style.margin = "8px 0 4px";
+    what.textContent = r.pages.length ? r.chapter + ": the first " + r.pages.length + " of " + r.page_count + " pages" : r.chapter + ": how it starts";
+    box.appendChild(what);
+    if (r.pages.length) {
+      r.pages.forEach(function (src) {
+        var img = document.createElement("img"); img.src = src; img.alt = "";
+        img.style.cssText = "display:block;max-width:100%;margin:0 auto 6px";
+        box.appendChild(img);
+      });
+    } else {
+      var text = document.createElement("div");
+      text.style.cssText = "white-space:pre-wrap;max-height:420px;overflow:auto;border:1px solid var(--line);padding:10px;border-radius:6px";
+      text.textContent = r.text + (r.more ? "\\n…" : "");
+      box.appendChild(text);
+    }
+  }
+  document.getElementById("one-peek").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var url = (document.getElementById("one-urls").value.split(/[\\s,]+/).filter(function (u) { return /^https?:[/][/]/i.test(u); })[0] || "");
+    if (!url) { log("Paste a novel's link first (it starts with https://).", "log-err"); return; }
+    var btn = this, box = document.getElementById("one-peek-box");
+    busy(btn, true); box.classList.remove("hidden"); box.textContent = "Fetching the first chapter from the site…";
+    api("/admin/peek?url=" + encodeURIComponent(url)).then(function (r) { showPeek(box, r); })
+      .catch(function (e) { box.textContent = "Could not look inside: " + e.message; })
+      .then(function () { busy(btn, false); });
+  });
+
   // ---- Covers fetched again ----
   var coversTimer = null;
   function showCovers(s) {
+    if (s.running) openFold("covers");
     var text = s.running
       ? "Fetching covers: " + s.done + " of " + (s.total || "?") + (s.current ? " · " + s.current : "")
       : "Done: " + s.fixed + " cover(s) fetched" + (s.failed ? ", " + s.failed + " still could not be (see the log for why)" : "") + ".";
@@ -2288,12 +2360,27 @@ _TOOLS_HTML = """<!DOCTYPE html>
     });
   });
 
+  // ---- Sections of Library and drives fold away, and stay as they were left ----
+  var FOLDS = "lncrawl_tools_folds";
+  function foldState() { try { return JSON.parse(localStorage.getItem(FOLDS) || "{}"); } catch (e) { return {}; } }
+  document.querySelectorAll("details.fold").forEach(function (fold) {
+    var kept = foldState()[fold.id];
+    if (kept != null) fold.open = !!kept;
+    fold.addEventListener("toggle", function () {
+      var state = foldState(); state[fold.id] = fold.open;
+      try { localStorage.setItem(FOLDS, JSON.stringify(state)); } catch (e) {}
+    });
+  });
+  // something running in a folded section is shown, not hidden
+  function openFold(id) { var fold = document.getElementById("fold-" + id); if (fold && !fold.open) fold.open = true; }
+
   // ---- Smaller manga pages (WebP) ----
   var webpTimer = null, webpNovel = null;
   function showWebp(s) {
     var saved = (s.before || 0) - (s.after || 0);
     var did = s.converted + " page(s) made smaller" + (saved > 0 ? ", " + (fmtSize(saved) || "0 MB") + " saved" : "") +
       (s.kept ? ", " + s.kept + " left as they were" : "") + (s.failed ? ", " + s.failed + " could not be read" : "");
+    if (s.running) openFold("webp");
     document.getElementById("webp-progress").classList.toggle("hidden", !s.running);
     document.getElementById("webp-stop").classList.toggle("hidden", !s.running);
     var bar = document.getElementById("webp-bar");
@@ -2410,6 +2497,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
   var extrasTimer = null;
   function showExtrasProgress(s) {
+    if (s.running) openFold("extras");
     var wrap = document.getElementById("extras-progress");
     wrap.classList.remove("hidden");
     var bar = document.getElementById("extras-bar");
