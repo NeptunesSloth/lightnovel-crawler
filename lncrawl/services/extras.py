@@ -170,7 +170,9 @@ def _old_ebooks() -> Tuple[List[str], List[Path]]:
     return old_rows, files
 
 
-def _manga_ebooks() -> List[Tuple[str, str, List[str], List[Path]]]:
+def _manga_ebooks(
+    say: Optional[Callable[[str], None]] = None,
+) -> List[Tuple[str, str, List[str], List[Path]]]:
     """E-books of manga whose pages are all in the library: (novel, title, records, files).
 
     A manga's CBZ or EPUB is every page a second time, often gigabytes. It is
@@ -186,7 +188,12 @@ def _manga_ebooks() -> List[Tuple[str, str, List[str], List[Path]]]:
     books = getattr(ctx, "books", None)
     now = time.time()
     found: List[Tuple[str, str, List[str], List[Path]]] = []
-    for novel_id, title in manga:
+    with_books = [item for item in manga if item[0] in made]
+    for index, (novel_id, title) in enumerate(with_books):
+        if say is not None:
+            say(
+                f"Checking that every page is here: manga {index + 1} of {len(with_books)} · {title}"
+            )
         if novel_id not in made or (books is not None and books.unavailable(novel_id)):
             continue
         with ctx.db.session() as sess:
@@ -366,11 +373,20 @@ def _remove(path: Path) -> int:
 def _clean(kinds: List[str]) -> None:
     try:
         steps: List[Tuple[str, Callable[[], None]]] = []
+
+        def looking(what: str) -> None:
+            # the list of what to clean takes minutes on a big library on a
+            # drive: the bar stood still, saying nothing, until it was drawn up
+            with _lock:
+                _state["current"] = what
+
         if "duplicates" in kinds:
+            looking("Finding duplicate novels…")
             for copies in _duplicate_sets():
                 ids = [copy["id"] for copy in copies]
                 steps.append((copies[0]["title"] or "", _merger(ids)))
         if "ebooks" in kinds:
+            looking("Finding older e-book copies…")
             rows, files = _old_ebooks()
             if rows:
                 steps.append(("Old e-book records", _forget_rows(rows)))
@@ -379,11 +395,12 @@ def _clean(kinds: List[str]) -> None:
         if "manga_ebooks" in kinds:
             # and from now on: an imported manga's file is not kept beside its pages
             ctx.config.app.keep_manga_ebooks = False
-            for _, title, rows, files in _manga_ebooks():
+            for _, title, rows, files in _manga_ebooks(looking):
                 steps.append((title, _forget_rows(rows)))
                 for file in files:
                     steps.append((title, _deleter(file)))
         if "leftovers" in kinds:
+            looking("Finding leftover files…")
             for path, _ in _leftovers():
                 steps.append((path.name, _deleter(path)))
         with _lock:

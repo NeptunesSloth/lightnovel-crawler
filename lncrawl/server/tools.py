@@ -2302,7 +2302,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var bar = document.getElementById("extras-bar");
     bar.max = Math.max(1, s.total); bar.value = s.done;
     var text = s.running
-      ? "Cleaning up: " + s.done + " of " + (s.total || "?") + (s.current ? " · " + s.current : "")
+      ? (s.total ? "Cleaning up: " + s.done + " of " + s.total + (s.current ? " · " + s.current : "")
+          : "Getting ready (nothing is deleted yet): " + (s.current || "looking…"))
       : "Done: " + s.merged + " duplicate cop" + (s.merged === 1 ? "y" : "ies") + " merged" +
         (s.kept ? ", " + s.kept + " kept because they have chapters the other lacks" : "") +
         ", " + (fmtSize(s.freed) || "0 MB") + " freed" + (s.failed ? ", " + s.failed + " could not be cleaned (" + s.error + ")" : "") + ".";

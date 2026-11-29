@@ -42,6 +42,8 @@ _NOVEL_ROWS: Tuple[Any, ...] = (
 )
 
 
+# Put after a manga's title where titles are compared across sites.
+MANGA_MARK = " (manga)"
 _RE_PAGE = re.compile(r"images/([0-9a-fA-F]{32})[.]jpg")
 
 
@@ -141,14 +143,16 @@ class NovelService:
             stmt = sq.select(Novel)
             if exclude_domain:
                 stmt = stmt.where(Novel.domain != exclude_domain)
-            novels = [(n.id, n.title) for n in sess.exec(stmt).all()]
+            novels = [(n.id, n.title, bool(n.manga)) for n in sess.exec(stmt).all()]
         full = {
             novel_id: int(done or 0) for novel_id, total, done in counted if total and done == total
         }
         found: Dict[str, int] = {}
-        for novel_id, title in novels:
+        for novel_id, title, manga in novels:
             if title and novel_id in full:
-                found[title] = max(found.get(title, 0), full[novel_id])
+                # a manga and a novel of one title are kept apart: neither is the other
+                key = f"{title}{MANGA_MARK}" if manga else title
+                found[key] = max(found.get(key, 0), full[novel_id])
         return found
 
     def titles_by_id(self, novel_ids: List[str]) -> Dict[str, str]:
@@ -381,7 +385,9 @@ class NovelService:
 
         with ctx.db.session() as sess:
             others = sess.exec(sq.select(Novel).where(sq.col(Novel.id) != novel_id)).all()
-        candidates = [n for n in others if _norm(n.title) == norm_title]
+        candidates = [
+            n for n in others if _norm(n.title) == norm_title and bool(n.manga) == bool(novel.manga)
+        ]
         if not candidates:
             return {
                 "healed": 0,
@@ -476,7 +482,12 @@ class NovelService:
 
         with ctx.db.session() as sess:
             all_novels = sess.exec(sq.select(Novel)).all()
-        group = [n for n in all_novels if _norm(n.title) == norm_title]
+        # a manga and the novel it was made from share a title and nothing else
+        group = [
+            n
+            for n in all_novels
+            if _norm(n.title) == norm_title and bool(n.manga) == bool(novel.manga)
+        ]
         if among is not None:
             chosen = set(among)  # only these copies (the clean-up found them to be one story)
             group = [n for n in group if n.id in chosen]

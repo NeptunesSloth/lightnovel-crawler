@@ -1312,7 +1312,8 @@ _READER_HTML = """<!DOCTYPE html>
   }
 
   // The same story under the same title from different sources.
-  function dupKey(n) { return norm(n.title).replace(/^the /, "").replace(/ /g, ""); }
+  // (a manga and a novel of the same title are not duplicates of each other)
+  function dupKey(n) { return norm(n.title).replace(/^the /, "").replace(/ /g, "") + (n.manga ? "|manga" : ""); }
 
   // Sources spell the same tag differently ("BL", "Boys' Love", "boys love";
   // "Sci-fi", "Science Fiction"). Each is filed under one key and shown under
@@ -3094,7 +3095,8 @@ _READER_HTML = """<!DOCTYPE html>
     renderShelfBox(novel);
 
     // offer merging only when another copy of the same title is in the library
-    var copies = lib.all.filter(function (n) { return normTitle(n.title) === normTitle(novel.title); });
+    // a manga and the novel it was made from share a title: not copies of each other
+    var copies = lib.all.filter(function (n) { return normTitle(n.title) === normTitle(novel.title) && !n.manga === !novel.manga; });
     els["merge-btn"].classList.toggle("hidden", copies.length < 2);
     if (copies.length > 1) els["merge-btn"].textContent = "⧉ Merge " + copies.length + " copies";
 

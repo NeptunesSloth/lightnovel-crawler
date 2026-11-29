@@ -28,6 +28,7 @@ from ....utils.keep_awake import keep_awake
 from ....utils.notify import notify_finished
 from ....utils.time_utils import current_timestamp
 from ...crawl_engine import CrawlStalledError, crawl_items
+from ...novels import MANGA_MARK
 from ...ranking import note_places, url_key
 from ._base import AbortedException, BaseHandler, HandlerException
 from .export_pace import RPS_MAX, PaceController, estimate_left, pressure
@@ -2029,7 +2030,10 @@ def _download_novel(
     if novel is None or not ctx.chapters.list_ids(novel_id=novel.id):
         novel = ctx.crawler.fetch_novel(user_id, novel_url, signal=signal, custom=crawler)
 
-    norm = _norm_title(novel.title)
+    # (a manga and a novel of one title are different things to have)
+    norm = _norm_title(
+        f"{novel.title}{MANGA_MARK}" if getattr(novel, "manga", False) else novel.title
+    )
     # had already only if that copy holds (nearly) as many chapters as this one lists
     if (
         dedupe
