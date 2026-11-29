@@ -90,3 +90,40 @@ class PeekTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrowseTests(unittest.TestCase):
+    def test_series_picked_are_each_downloaded_in_full_and_a_cover_must_be_a_picture(self) -> None:
+        from lncrawl.services import browse
+
+        asked: list = []
+
+        @contextmanager
+        def prepare(user_id: str, url: str) -> Iterator[Any]:
+            yield SimpleNamespace(_image_bytes=lambda address: served[address])
+
+        served = {
+            "https://s.example/c.jpg": picture(),
+            "https://s.example/page": b"<html>no</html>",
+        }
+        ctx = SimpleNamespace(
+            jobs=SimpleNamespace(bulk_download=lambda user, urls: asked.append(urls) or ["job"]),
+            crawler=SimpleNamespace(prepare_crawler=prepare),
+        )
+        with patch.object(browse, "ctx", ctx):
+            done = browse.get_many(
+                SimpleNamespace(id="u"),  # type: ignore[arg-type]
+                [
+                    "https://s.example/a",
+                    " https://s.example/b ",
+                    "https://s.example/a",
+                    "not a link",
+                ],
+            )
+            self.assertEqual(asked, [["https://s.example/a", "https://s.example/b"]])
+            self.assertEqual(done, {"series": 2, "downloads": 1})
+            with self.assertRaises(ValueError):
+                browse.get_many(SimpleNamespace(id="u"), [])  # type: ignore[arg-type]
+            self.assertEqual(browse.cover("u", "s.example", "https://s.example/c.jpg"), picture())
+            with self.assertRaises(ValueError):  # a page in a picture's place
+                browse.cover("u", "s.example", "https://s.example/page")

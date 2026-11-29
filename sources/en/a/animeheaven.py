@@ -5,7 +5,7 @@ saved to the library so it plays with no connection; the chapter is its player."
 import logging
 import re
 import threading
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urljoin
 
 from lncrawl.core import Chapter, LegacyCrawler, Volume
 
@@ -34,11 +34,15 @@ class AnimeHeavenCrawler(LegacyCrawler):
             a = item.select_one('.similarname a[href^="anime.php?"]')
             if not a:
                 continue
+            picture = item.select_one("img.coverimg")
             results.append(
                 {
                     "title": a.get_text(" ", strip=True),
                     "url": f"{HOME}/{a['href']}",
                     "info": "Anime",
+                    "cover": urljoin(f"{HOME}/", picture["src"])
+                    if picture and picture.get("src")
+                    else "",
                 }
             )
         return results
@@ -52,7 +56,7 @@ class AnimeHeavenCrawler(LegacyCrawler):
 
         cover = soup.select_one("img.posterimg")
         if cover and cover.get("src"):
-            self.novel_cover = self.absolute_url(cover["src"])
+            self.novel_cover = urljoin(f"{HOME}/", cover["src"])
 
         synopsis = soup.select_one(".infodes")
         if synopsis:
@@ -104,6 +108,6 @@ class AnimeHeavenCrawler(LegacyCrawler):
         source = soup.select_one("video#vid source[src]")
         if source:
             # the engine downloads this file into the library (see _save_video)
-            chapter["video"] = {"url": self.absolute_url(source["src"])}
+            chapter["video"] = {"url": urljoin(f"{HOME}/", source["src"])}
         # stands in until the video is saved; with no video the episode fails
         return "<p>Episode</p>"

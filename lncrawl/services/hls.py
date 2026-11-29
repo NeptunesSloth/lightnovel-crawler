@@ -27,7 +27,15 @@ _RE_ATTR = re.compile(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)')
 
 
 def ffmpeg() -> Optional[str]:
-    """The ffmpeg to join with: one installed on this computer, if any."""
+    """The ffmpeg to join with: the one that comes with the app, else one installed here."""
+    try:
+        import imageio_ffmpeg
+
+        bundled = imageio_ffmpeg.get_ffmpeg_exe()
+        if bundled and Path(bundled).is_file():
+            return str(bundled)
+    except Exception:
+        pass  # not packaged with this build: look on the computer
     return shutil.which("ffmpeg")
 
 

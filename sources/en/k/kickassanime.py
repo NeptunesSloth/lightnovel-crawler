@@ -54,6 +54,11 @@ class KickAssAnimeCrawler(LegacyCrawler):
                     "title": show.get("title_en") or show.get("title") or show["slug"],
                     "url": f"{self._home()}/{show['slug']}",
                     "info": " · ".join(fact for fact in facts if fact) or "Anime",
+                    "cover": (
+                        f"{self._home()}/image/poster/{show['poster']['hq']}.webp"
+                        if (show.get("poster") or {}).get("hq")
+                        else ""
+                    ),
                 }
             )
         return results
