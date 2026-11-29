@@ -70,11 +70,15 @@ class NatoMangaCrawler(LegacyCrawler):
             if not a:
                 continue
             latest = item.select_one(".story_chapter a")
+            picture = item.select_one("img[src]")
             results.append(
                 {
                     "title": a.get_text(" ", strip=True),
                     "url": a["href"],
                     "info": latest.get_text(" ", strip=True) if latest else "",
+                    "cover": picture["src"]
+                    if picture and picture["src"].startswith("http")
+                    else "",
                 }
             )
         return results

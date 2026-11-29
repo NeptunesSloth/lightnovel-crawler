@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from .caching import blob_response, text_blob
+from .theme import themed
 
 router = APIRouter()
 
@@ -247,6 +248,113 @@ _TOOLS_HTML = """<!DOCTYPE html>
     .place, .notice { flex-wrap: wrap; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  /* Browse and pick: each kind of thing has its own colour, borrowed from the
+     room (rose, sky, leaf). The lamp stays for the button to press next. */
+  .pick { --kind: var(--rose); }
+  .pick[data-kind="manga"] { --kind: var(--sky); }
+  .pick[data-kind="novels"] { --kind: var(--leaf); }
+  .pick-kinds { display: flex; gap: 8px; margin: 4px 0 14px; }
+  .pick-kinds button {
+    margin: 0; padding: 7px 16px; border-radius: 999px; background: transparent;
+    border: 1px solid var(--line); color: var(--dim); font-weight: 500;
+  }
+  .pick-kinds button:hover { color: var(--paper); border-color: var(--faint); }
+  .pick-kinds button[aria-pressed="true"] {
+    color: var(--ink); background: var(--kind); border-color: var(--kind); font-weight: 600;
+  }
+  .pick-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .pick-bar select, .pick-bar input { margin: 0; }
+  .pick-bar select { flex: 0 0 230px; width: 230px; }
+  .pick-bar input { flex: 1 1 200px; width: auto; }
+  .pick-bar button { margin: 0; flex: none; }
+  .pick-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; margin-top: 14px;
+  }
+  button.pick-card {
+    margin: 0; padding: 0; text-align: left; background: var(--panel); color: var(--paper);
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-weight: 400;
+    display: flex; flex-direction: column; transition: transform .12s, border-color .12s;
+  }
+  button.pick-card:hover { transform: translateY(-3px); border-color: var(--kind); background: var(--panel); }
+  button.pick-card[aria-pressed="true"] { border-color: var(--kind); box-shadow: 0 0 0 2px var(--kind); }
+  .pick-art .ticked {
+    position: absolute; right: 8px; top: 8px; width: 26px; height: 26px; border-radius: 50%;
+    display: none; place-items: center; background: var(--kind); color: var(--ink); font-weight: 700;
+  }
+  button.pick-card[aria-pressed="true"] .ticked { display: grid; }
+  .pick-more {
+    margin: 0 11px 10px; font-size: 12.5px; color: var(--dim); text-decoration: underline;
+    text-underline-offset: 3px; cursor: pointer; align-self: flex-start;
+  }
+  .pick-more:hover { color: var(--paper); }
+  .pick-basket {
+    position: sticky; bottom: 12px; z-index: 5; margin-top: 18px; padding: 12px 16px;
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    background: var(--raised); border: 1px solid var(--kind); border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  }
+  .pick-basket .what { flex: 1; min-width: 200px; }
+  .pick-basket .what b { display: block; }
+  .pick-basket .what span { color: var(--dim); font-size: 13px; display: block;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pick-basket button { margin: 0; }
+  .pick-art {
+    position: relative; aspect-ratio: 2 / 3; width: 100%; background: var(--raised);
+    display: grid; place-items: center; overflow: hidden;
+  }
+  .pick-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pick-art .initial { font-family: var(--serif); font-size: 54px; color: var(--kind); opacity: .55; }
+  .pick-art .owned {
+    position: absolute; left: 8px; top: 8px; background: var(--kind); color: var(--ink);
+    font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  }
+  .pick-name { padding: 9px 11px 3px; font-size: 14px; line-height: 1.3; font-weight: 600;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pick-info { padding: 0 11px 6px; font-size: 12.5px; color: var(--faint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pick-hero {
+    margin-top: 22px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--kind) 14%, var(--panel)) 0, var(--panel) 190px);
+    border-top: 3px solid var(--kind);
+  }
+  .pick-head { display: flex; gap: 20px; padding: 20px 22px 6px; align-items: flex-start; }
+  .pick-head .pick-art { width: 150px; flex: none; border-radius: 8px; box-shadow: 0 8px 22px rgba(0,0,0,.45); }
+  .pick-head h3 { font-family: var(--serif); font-weight: 500; font-size: 26px; line-height: 1.2; margin: 2px 0 10px; }
+  .pick-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .pick-chips span {
+    font-size: 12.5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim);
+  }
+  .pick-chips span.kind { background: var(--kind); border-color: var(--kind); color: var(--ink); font-weight: 600; }
+  .pick-chips span.have { border-color: var(--leaf); color: var(--leaf); }
+  #pick-synopsis { margin: 0; color: var(--dim); font-size: 14.5px; line-height: 1.55; max-height: calc(1.55em * 6); overflow: auto; }
+  .pick-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 14px 22px 0; }
+  .pick-tools button { margin: 0; padding: 7px 13px; font-size: 13.5px; }
+  .pick-tools input { margin: 0; width: 190px; padding: 7px 10px; }
+  #pick-list { margin: 12px 22px 0; max-height: 330px; overflow: auto; }
+  #pick-list.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; }
+  #pick-list.lines { columns: 2 260px; column-gap: 22px; }
+  #pick-list label { cursor: pointer; margin: 0; user-select: none; }
+  #pick-list.tiles label {
+    display: grid; place-items: center; height: 46px; border-radius: 8px; font-weight: 600; font-size: 15px;
+    background: var(--raised); color: var(--dim); border: 1px solid transparent; position: relative;
+  }
+  #pick-list.tiles label:hover { border-color: var(--kind); color: var(--paper); }
+  #pick-list.tiles label.on { background: var(--kind); color: var(--ink); }
+  #pick-list.tiles label.got { background: transparent; border-color: var(--leaf); color: var(--leaf); cursor: default; }
+  #pick-list.tiles label.got::after { content: "\2713"; position: absolute; right: 5px; top: 1px; font-size: 11px; }
+  #pick-list.tiles input { position: absolute; opacity: 0; pointer-events: none; }
+  #pick-list.lines label {
+    display: block; break-inside: avoid; padding: 4px 8px; border-radius: 6px; font-size: 14px; color: var(--dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #pick-list.lines label:hover { background: var(--raised); color: var(--paper); }
+  #pick-list.lines label.on { color: var(--paper); }
+  #pick-list.lines label.got { color: var(--leaf); cursor: default; }
+  #pick-list.lines input { accent-color: var(--kind); margin-right: 8px; }
+  .pick-go { display: flex; gap: 10px; flex-wrap: wrap; padding: 16px 22px 20px; align-items: center; }
+  .pick-go button { margin: 0; }
+  @media (max-width: 640px) { .pick-head { flex-direction: column; } .pick-head .pick-art { width: 120px; } }
 </style>
 </head>
 <body>
@@ -255,6 +363,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   <div class="brand">Lightnovel Crawler</div>
   <div class="brand-sub">Tools</div>
   <button class="go secondary" data-go="download">Download a site<small>Every novel on it, unattended</small></button>
+  <button class="go secondary" data-go="pick">Browse and pick<small>Search a site, choose what to get</small></button>
   <button class="go secondary" data-go="browse">Browse a site<small>List its novels, pick later</small></button>
   <button class="go secondary" data-go="import">Import books<small>From a ZIP or e-book files</small></button>
   <button class="go secondary" data-go="zip">Make a ZIP<small>Of the books you already have</small></button>
@@ -438,6 +547,52 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
+  <section class="pane pick" data-pane="pick" data-kind="anime">
+    <h2>Browse and pick</h2>
+    <p class="hint">Choose what you are after and a site, and search it. Open a series to see
+      everything it has. Click the series you want (each season is its own card), then download
+      them all in full with one button. Looking adds nothing to your library.</p>
+    <div class="pick-kinds" role="group" aria-label="What to look for">
+      <button type="button" data-kind="anime" aria-pressed="true">Anime</button>
+      <button type="button" data-kind="manga" aria-pressed="false">Manga</button>
+      <button type="button" data-kind="novels" aria-pressed="false">Novels</button>
+    </div>
+    <div class="pick-bar">
+      <select id="pick-site" style="min-width:210px" aria-label="Site"><option value="">Sign in to see the sites</option></select>
+      <input id="pick-q" type="text" placeholder="Title to search for" style="flex:1;min-width:180px" />
+      <button id="pick-search">Search</button>
+    </div>
+    <p class="muted" id="pick-note" role="status"></p>
+    <div id="pick-results" class="pick-grid"></div>
+    <div id="pick-basket" class="pick-basket hidden">
+      <div class="what"><b id="pick-basket-count"></b><span id="pick-basket-names"></span></div>
+      <button id="pick-select-all" class="secondary">Select all shown</button>
+      <button id="pick-clear" class="secondary">Clear</button>
+      <button id="pick-take">Download them in full</button>
+    </div>
+    <div id="pick-detail" class="pick-hero hidden">
+      <div class="pick-head">
+        <div class="pick-art" id="pick-cover"></div>
+        <div style="min-width:0;flex:1">
+          <h3 id="pick-title"></h3>
+          <div class="pick-chips" id="pick-facts"></div>
+          <p id="pick-synopsis"></p>
+        </div>
+      </div>
+      <div class="pick-tools">
+        <button id="pick-all" class="secondary">Tick all</button>
+        <button id="pick-none" class="secondary">Tick none</button>
+        <input id="pick-range" type="text" placeholder="or a range: 1-12, 15" />
+        <button id="pick-range-go" class="secondary">Tick these</button>
+      </div>
+      <div id="pick-list"></div>
+      <div class="pick-go">
+        <button id="pick-get-all">Download all of it</button>
+        <button id="pick-get" class="secondary">Only the ticked ones</button>
+      </div>
+    </div>
+  </section>
+
   <section class="pane" data-pane="browse">
     <h2>Browse a site's novels</h2>
     <p class="hint">Adds every novel a site has to your library with just its details
@@ -608,7 +763,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <button id="webp-all" class="secondary">Convert every manga</button>
       <button id="webp-stop" class="secondary hidden">Stop</button>
     </div>
-    <label class="check" title="A manga added from a file has no site to download it from again if you change your mind."><input type="checkbox" id="webp-fileonly" /> <span>Also manga added from a file (they cannot be downloaded again)</span></label>
+    <label class="check" title="A manga added from a file has no site to download it from again if you change your mind."><input type="checkbox" id="webp-fileonly" /> <span>Also manga that cannot be downloaded again (added from a file, or no longer on their site)</span></label>
     <div id="webp-progress" class="hidden" style="margin-top:10px">
       <progress id="webp-bar" max="1" value="0" style="width:100%"></progress>
     </div>
@@ -802,7 +957,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
 
   // ---- the menu: one task on screen at a time ----
-  var PANES = ["download", "browse", "import", "zip", "library", "repair", "alerts"];
+  var PANES = ["download", "pick", "browse", "import", "zip", "library", "repair", "alerts"];
   function showPane(name) {
     if (PANES.indexOf(name) < 0) name = "download";
     document.querySelectorAll(".pane[data-pane]").forEach(function (pane) {
@@ -813,6 +968,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       else button.removeAttribute("aria-current");
     });
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
+    if (name === "pick" && token()) loadPickSites();
     if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
@@ -1780,7 +1936,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       box.innerHTML = "";
       var names = {};
       if (s.kinds) {
-        names = { pages: "manga pages and pictures", ebooks: "e-book copies", text: "chapter text", other: "covers and the rest" };
+        names = { videos: "anime episodes", pages: "manga pages and pictures", ebooks: "e-book copies", text: "chapter text", other: "covers and the rest" };
         var parts = Object.keys(names).filter(function (k) { return s.kinds[k]; }).map(function (k) {
           return (fmtSize(s.kinds[k]) || "0 MB") + " " + names[k];
         });
@@ -2323,6 +2479,219 @@ _TOOLS_HTML = """<!DOCTYPE html>
       .then(function () { busy(btn, false); });
   });
 
+  // ---- Browse and pick: search a site, open a series, choose what to download ----
+  var pick = { sites: null, series: null, kind: "anime", basket: {} };
+  var pickPane = document.querySelector('.pane[data-pane="pick"]');
+  function pickSites() {
+    var select = document.getElementById("pick-site"), kept = "";
+    try { kept = localStorage.getItem("lncrawl_pick_site_" + pick.kind) || ""; } catch (e) {}
+    select.innerHTML = "";
+    (pick.sites || []).filter(function (site) { return site.kind === pick.kind; }).forEach(function (site) {
+      var option = document.createElement("option"); option.value = site.domain; option.textContent = site.domain;
+      select.appendChild(option);
+    });
+    if (kept && select.querySelector('option[value="' + kept + '"]')) select.value = kept;
+  }
+  function pickKind(kind) {
+    pick.kind = kind; pickPane.setAttribute("data-kind", kind);
+    document.querySelectorAll(".pick-kinds button").forEach(function (button) {
+      button.setAttribute("aria-pressed", button.getAttribute("data-kind") === kind ? "true" : "false");
+    });
+    try { localStorage.setItem("lncrawl_pick_kind", kind); } catch (e) {}
+    pickSites();
+    document.getElementById("pick-results").innerHTML = "";
+    document.getElementById("pick-detail").classList.add("hidden");
+    pickNote(""); pickBasket();
+  }
+  document.querySelectorAll(".pick-kinds button").forEach(function (button) {
+    button.addEventListener("click", function () { pickKind(button.getAttribute("data-kind")); });
+  });
+  function loadPickSites() {
+    if (pick.sites) return;
+    api("/admin/browse/sites").then(function (sites) {
+      pick.sites = sites || [];
+      var kept = ""; try { kept = localStorage.getItem("lncrawl_pick_kind") || ""; } catch (e) {}
+      pickKind(kept === "manga" || kept === "novels" ? kept : "anime");
+    }).catch(function (e) { pickNote("Could not list the sites: " + e.message); });
+  }
+  function pickNote(text) { document.getElementById("pick-note").textContent = text || ""; }
+  // A cover is asked for through the app (its host often refuses a page that is
+  // not the site's own); until it comes, and when it does not, the title's
+  // first letter stands in.
+  function pickArt(frame, title, cover, site) {
+    frame.innerHTML = "";
+    var initial = document.createElement("span"); initial.className = "initial";
+    initial.textContent = (title || "?").trim().charAt(0).toUpperCase();
+    frame.appendChild(initial);
+    if (!cover) return;
+    fetch("/api/admin/browse/cover?site=" + encodeURIComponent(site) + "&url=" + encodeURIComponent(cover),
+      { headers: { "Authorization": "Bearer " + token() } })
+      .then(function (res) { if (!res.ok) throw new Error("no cover"); return res.blob(); })
+      .then(function (blob) {
+        var img = document.createElement("img"); img.alt = "";
+        img.onload = function () { initial.style.display = "none"; };
+        img.onerror = function () { img.remove(); };
+        img.src = URL.createObjectURL(blob);
+        frame.appendChild(img);
+      }).catch(function () {});
+  }
+  function pickSearch() {
+    if (!requireAuth()) return;
+    var site = document.getElementById("pick-site").value, q = document.getElementById("pick-q").value.trim();
+    if (!site) { pickNote("Choose a site first."); return; }
+    if (!q) { pickNote("Type a title to search for."); return; }
+    try { localStorage.setItem("lncrawl_pick_site_" + pick.kind, site); } catch (e) {}
+    var btn = document.getElementById("pick-search"), box = document.getElementById("pick-results");
+    busy(btn, true); box.innerHTML = ""; document.getElementById("pick-detail").classList.add("hidden");
+    pickNote("Searching " + site + "…");
+    api("/admin/browse/search?site=" + encodeURIComponent(site) + "&q=" + encodeURIComponent(q)).then(function (found) {
+      pickNote(found.length ? found.length + " found on " + site + ". Open one to see what it has." : "Nothing by that name on " + site + ".");
+      found.forEach(function (item) {
+        var card = document.createElement("button"); card.type = "button"; card.className = "pick-card";
+        card.title = item.title;
+        var art = document.createElement("div"); art.className = "pick-art";
+        pickArt(art, item.title, item.cover, site);
+        if (item.in_library) { var owned = document.createElement("span"); owned.className = "owned"; owned.textContent = "in your library"; art.appendChild(owned); }
+        var name = document.createElement("div"); name.className = "pick-name"; name.textContent = item.title;
+        var info = document.createElement("div"); info.className = "pick-info"; info.textContent = item.info || " ";
+        card.appendChild(art); card.appendChild(name); card.appendChild(info);
+        var tick = document.createElement("span"); tick.className = "ticked"; tick.textContent = "\u2713"; art.appendChild(tick);
+        var more = document.createElement("span"); more.className = "pick-more"; more.textContent = "What it has"; more.setAttribute("role", "button");
+        card.appendChild(more);
+        card.setAttribute("data-url", item.url);
+        card.setAttribute("aria-pressed", pick.basket[item.url] ? "true" : "false");
+        // a click takes the whole series (or puts it back); its details are a step aside
+        card.addEventListener("click", function () {
+          if (pick.basket[item.url]) delete pick.basket[item.url];
+          else pick.basket[item.url] = { title: item.title, site: site };
+          pickBasket();
+        });
+        more.addEventListener("click", function (e) { e.stopPropagation(); pickOpen(item.url, null, site); });
+        box.appendChild(card);
+      });
+      pickBasket();
+    }).catch(function (e) { pickNote("Could not search " + site + ": " + e.message); })
+      .then(function () { busy(btn, false); });
+  }
+  // The series chosen so far, across searches and sites: taken together, each in full.
+  function pickBasket() {
+    var urls = Object.keys(pick.basket), shown = document.querySelectorAll("#pick-results .pick-card");
+    shown.forEach(function (card) { card.setAttribute("aria-pressed", pick.basket[card.getAttribute("data-url")] ? "true" : "false"); });
+    document.getElementById("pick-basket").classList.toggle("hidden", !urls.length && !shown.length);
+    document.getElementById("pick-basket-count").textContent = urls.length
+      ? urls.length + " series selected" : "Click the series you want";
+    document.getElementById("pick-basket-names").textContent = urls.map(function (url) { return pick.basket[url].title; }).join(" · ") ||
+      "Each is downloaded in full: every episode or chapter.";
+    var take = document.getElementById("pick-take");
+    take.disabled = !urls.length;
+    take.textContent = urls.length ? "Download all " + urls.length + " in full" : "Download them in full";
+    document.getElementById("pick-clear").classList.toggle("hidden", !urls.length);
+    document.getElementById("pick-select-all").classList.toggle("hidden", !shown.length);
+  }
+  document.getElementById("pick-select-all").addEventListener("click", function () {
+    var site = document.getElementById("pick-site").value;
+    document.querySelectorAll("#pick-results .pick-card").forEach(function (card) {
+      pick.basket[card.getAttribute("data-url")] = { title: card.title, site: site };
+    });
+    pickBasket();
+  });
+  document.getElementById("pick-clear").addEventListener("click", function () { pick.basket = {}; pickBasket(); });
+  document.getElementById("pick-take").addEventListener("click", function () {
+    var urls = Object.keys(pick.basket);
+    if (!urls.length || !requireAuth()) return;
+    var btn = this; busy(btn, true);
+    api("/admin/browse/get-many", { method: "POST", body: JSON.stringify({ urls: urls }) }).then(function (r) {
+      log("Downloading " + r.series + " series in full into your library (" + r.downloads + " download" + (r.downloads === 1 ? "" : "s") + ", one per site). Follow them on the Downloads page.", "log-ok");
+      pickNote("Started: " + r.series + " series, each in full.");
+      pick.basket = {};
+    }).catch(function (e) { pickNote("Could not start the downloads: " + e.message); })
+      .then(function () { busy(btn, false); pickBasket(); });
+  });
+  function pickCount() {
+    document.querySelectorAll("#pick-list label").forEach(function (label) {
+      var box = label.querySelector("input");
+      label.classList.toggle("on", box.checked && !box.disabled);
+    });
+    var n = document.querySelectorAll("#pick-list input:checked:not(:disabled)").length;
+    var btn = document.getElementById("pick-get");
+    btn.textContent = n ? "Only the " + n + " ticked" : "Only the ticked ones";
+    btn.disabled = !n;
+  }
+  function pickOpen(url, card, site) {
+    if (card) busy(card, true);
+    pickNote("Reading it from the site…");
+    api("/admin/browse/look?url=" + encodeURIComponent(url)).then(function (series) {
+      pick.series = series;
+      var anime = series.kind === "anime", word = anime ? "episode" : "chapter";
+      var have = (series.have && series.have.downloaded) || [];
+      document.getElementById("pick-detail").classList.remove("hidden");
+      pickArt(document.getElementById("pick-cover"), series.title, series.cover, site);
+      document.getElementById("pick-title").textContent = series.title;
+      var chips = document.getElementById("pick-facts"); chips.innerHTML = "";
+      var chip = function (text, cls) { if (!text) return; var c = document.createElement("span"); if (cls) c.className = cls; c.textContent = text; chips.appendChild(c); };
+      chip(series.kind, "kind"); chip(series.status);
+      chip(series.chapters.length + " " + word + "(s)");
+      if (series.have) chip(have.length + " already downloaded", "have");
+      (series.tags || []).filter(function (tag) { return String(tag).toLowerCase() !== series.kind; }).slice(0, 6).forEach(function (tag) { chip(tag); });
+      document.getElementById("pick-synopsis").textContent = series.synopsis || "";
+      var list = document.getElementById("pick-list"); list.innerHTML = "";
+      // episodes are told apart by number: tiles; chapters by name: lines
+      list.className = anime ? "tiles" : "lines";
+      series.chapters.forEach(function (chapter) {
+        var label = document.createElement("label");
+        var box = document.createElement("input"); box.type = "checkbox"; box.value = String(chapter.serial);
+        var got = have.indexOf(chapter.serial) >= 0;
+        if (got) { box.checked = true; box.disabled = true; label.className = "got"; }
+        label.title = chapter.title + (got ? " (already downloaded)" : "");
+        box.addEventListener("change", pickCount);
+        label.appendChild(box);
+        label.appendChild(document.createTextNode(anime ? String(chapter.serial) : chapter.title));
+        list.appendChild(label);
+      });
+      pickCount(); pickNote("");
+      document.getElementById("pick-detail").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }).catch(function (e) { pickNote("Could not read it: " + e.message); })
+      .then(function () { if (card) busy(card, false); });
+  }
+  function pickTick(which) {
+    document.querySelectorAll("#pick-list input:not(:disabled)").forEach(function (box) { box.checked = which(Number(box.value)); });
+    pickCount();
+  }
+  document.getElementById("pick-search").addEventListener("click", pickSearch);
+  document.getElementById("pick-q").addEventListener("keydown", function (e) { if (e.key === "Enter") pickSearch(); });
+  document.getElementById("pick-all").addEventListener("click", function () { pickTick(function () { return true; }); });
+  document.getElementById("pick-none").addEventListener("click", function () { pickTick(function () { return false; }); });
+  document.getElementById("pick-range-go").addEventListener("click", function () {
+    // "1-12, 15": the numbers and ranges to tick
+    var wanted = {};
+    document.getElementById("pick-range").value.split(",").forEach(function (part) {
+      var ends = part.split("-").map(function (n) { return parseInt(n, 10); });
+      if (isNaN(ends[0])) return;
+      var last = isNaN(ends[1]) ? ends[0] : ends[1];
+      for (var n = Math.min(ends[0], last); n <= Math.max(ends[0], last) && n < 100000; n++) wanted[n] = true;
+    });
+    pickTick(function (serial) { return !!wanted[serial]; });
+  });
+  function pickGet(all) {
+    if (!pick.series || !requireAuth()) return;
+    var serials = null;
+    if (!all) {
+      serials = [];
+      document.querySelectorAll("#pick-list input:checked:not(:disabled)").forEach(function (box) { serials.push(Number(box.value)); });
+      if (!serials.length) return;
+    }
+    var btn = document.getElementById(all ? "pick-get-all" : "pick-get"); busy(btn, true);
+    var title = pick.series.title;
+    api("/admin/browse/get", { method: "POST", body: JSON.stringify({ url: pick.series.url, serials: serials }) }).then(function (r) {
+      var what = r.queued === "all" ? "all of " + title : r.queued + " of " + title + (r.already ? " (" + r.already + " were already downloaded)" : "");
+      log("Downloading " + what + " into your library. Follow it on the Downloads page.", "log-ok");
+      pickNote("Started: " + what + ".");
+    }).catch(function (e) { pickNote("Could not start the download: " + e.message); })
+      .then(function () { busy(btn, false); pickCount(); });
+  }
+  document.getElementById("pick-get").addEventListener("click", function () { pickGet(false); });
+  document.getElementById("pick-get-all").addEventListener("click", function () { pickGet(true); });
+
   // ---- Covers fetched again ----
   var coversTimer = null;
   function showCovers(s) {
@@ -2655,5 +3024,7 @@ async def tools_page(request: Request) -> Response:
 
     info = f"Lightnovel Crawler v{ctx.config.app.version} · build {ctx.config.app.build}"
     # Encoded and gzipped once per build info; a revalidating browser gets a 304.
-    page = text_blob(_TOOLS_HTML.replace("__BUILD_INFO__", info), "text/html; charset=utf-8")
+    page = text_blob(
+        themed(_TOOLS_HTML).replace("__BUILD_INFO__", info), "text/html; charset=utf-8"
+    )
     return blob_response(request, page, {"Cache-Control": "no-cache"})

@@ -44,7 +44,13 @@ class StaticFilesGuard:
             return
 
         loop = asyncio.get_event_loop()
-        user = await loop.run_in_executor(None, lambda: ctx.users.verify_token(token, []))
+        try:
+            user = await loop.run_in_executor(None, lambda: ctx.users.verify_token(token, []))
+        except Exception:
+            # a token that is wrong or has run out is a refusal, not a server
+            # error: a player showing an episode got a 500 for it
+            await ServerErrors.forbidden.to_response()(scope, receive, send)
+            return
         if not user.is_active:
             await ServerErrors.inactive_user.to_response()(scope, receive, send)
             return

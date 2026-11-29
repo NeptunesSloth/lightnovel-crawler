@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Union
 import zipfile
 
 from fastapi import APIRouter, Body, Query, Security
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.engine import make_url
 from starlette.background import BackgroundTask
 
@@ -509,6 +509,91 @@ def clean_extras(
 
     try:
         return extras.start(kinds)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.get("/browse/sites", summary="The sites that can be searched, by kind")
+def browse_sites(user: User = Security(ensure_admin)) -> List[Dict[str, Any]]:
+    from ...services import browse
+
+    return browse.sites()
+
+
+@router.get("/browse/search", summary="Search one site")
+def browse_search(
+    site: str = Query(description="The site's domain"),
+    q: str = Query(description="What to search for"),
+    user: User = Security(ensure_admin),
+) -> List[Dict[str, Any]]:
+    from ...services import browse
+
+    try:
+        return browse.search(user.id, site, q)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.get("/browse/cover", summary="A cover picture, fetched the way its site asks for it")
+def browse_cover(
+    site: str = Query(description="The site's domain"),
+    url: str = Query(description="The picture's address"),
+    user: User = Security(ensure_admin),
+) -> Response:
+    from ...services import browse
+
+    try:
+        data = browse.cover(user.id, site, url)
+    except Exception as error:
+        raise ServerError(404, f"No cover: {error}") from error
+    kind = (
+        "image/webp"
+        if data[8:12] == b"WEBP"
+        else "image/png"
+        if data[:4] == b"\x89PNG"
+        else "image/jpeg"
+    )
+    return Response(
+        content=data, media_type=kind, headers={"Cache-Control": "private, max-age=3600"}
+    )
+
+
+@router.get("/browse/look", summary="A series' details and everything it has, nothing added")
+def browse_look(
+    url: str = Query(description="The series' link"),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import browse
+
+    try:
+        return browse.look(user.id, url)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.post("/browse/get-many", summary="Download each of these series in full")
+def browse_get_many(
+    urls: List[str] = Body(embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import browse
+
+    try:
+        return browse.get_many(user, urls)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.post("/browse/get", summary="Download a series: all of it, or only the chapters named")
+def browse_get(
+    url: str = Body(embed=True),
+    serials: Optional[List[int]] = Body(default=None, embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import browse
+
+    try:
+        return browse.get(user, url, serials)
     except ValueError as error:
         raise ServerError(400, str(error)) from error
 

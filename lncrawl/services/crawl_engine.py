@@ -6,6 +6,7 @@ from threading import Event
 from time import monotonic
 from typing import Callable, Dict, Generic, Iterable, Iterator, Optional, TypeVar
 
+from ..core import transfer
 from ..exceptions import AbortedException
 
 T = TypeVar("T")
@@ -72,6 +73,15 @@ def crawl_items(
             )
             if not finished:
                 now = monotonic()
+                if transfer.alive() and (
+                    now >= deadline or (wall_deadline is not None and now >= wall_deadline)
+                ):
+                    # a video episode is still arriving: one file of hundreds of
+                    # megabytes, minutes long with nothing "finishing"
+                    deadline = now + idle_timeout
+                    if wall:
+                        wall_deadline = now + wall
+                    continue
                 if wall_deadline is not None and now >= wall_deadline:
                     raise CrawlStalledError(
                         f"No crawl worker completed for {(wall or 0) / 60:g} minutes"

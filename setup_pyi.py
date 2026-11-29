@@ -59,6 +59,10 @@ def gather_packages():
         # build, where a missing/partial cdp submodule surfaces as the "cannot
         # import name 'network' from partially initialized module" crash.
         "nodriver",
+        # Carries the ffmpeg program itself (as a data file of the package): it
+        # joins an anime episode's stream into one video. Not collected, the
+        # frozen app would have the module and no program to run.
+        "imageio_ffmpeg",
     ]
     return [f"--collect-all={pkg}" for pkg in packages]
 

@@ -97,10 +97,15 @@ def _wanted(item: Dict[str, Any], kind: str) -> bool:
     return True
 
 
-def find(kind: str = "all") -> Dict[str, Any]:
+def find(kind: str = "all", keep_top: int = 0, unranked: bool = True) -> Dict[str, Any]:
     """The novels not fully downloaded: those to remove, and those kept for now.
 
     The counts of each kind are always given; ``novels`` holds only ``kind``.
+
+    With ``keep_top``, a novel with only its details is kept when its site
+    ranks it that place or better (a discovery adds every novel of a site; the
+    popular ones are the ones worth getting). ``unranked`` says whether those
+    with no place known go too.
     """
     with ctx.db.session() as sess:
         # One pass over the chapters for both the counts and the dates: two
@@ -114,7 +119,7 @@ def find(kind: str = "all") -> Dict[str, Any]:
                 sq.func.max(Chapter.created_at),
             ).group_by(sq.col(Chapter.novel_id), sq.col(Chapter.is_done))
         ).all()
-        novels = sess.exec(sq.select(Novel.id, Novel.title, Novel.url)).all()
+        novels = sess.exec(sq.select(Novel.id, Novel.title, Novel.url, Novel.extra)).all()
     chapters: Dict[str, Tuple[int, int]] = {}
     newest_done: Dict[str, int] = {}
     oldest_missing: Dict[str, int] = {}
@@ -128,8 +133,8 @@ def find(kind: str = "all") -> Dict[str, Any]:
             oldest_missing[novel_id] = int(first or 0)
     kept_ids, kept_urls, kept_domains = _kept_by_downloads()
     remove: List[Dict[str, Any]] = []
-    kept = behind = 0
-    for novel_id, title, url in novels:
+    kept = behind = ranked_kept = 0
+    for novel_id, title, url, extra in novels:
         total, done = chapters.get(novel_id, (0, 0))
         if total and done >= total:
             continue  # every chapter is here
@@ -141,6 +146,14 @@ def find(kind: str = "all") -> Dict[str, Any]:
         if novel_id in kept_ids or url in kept_urls or _domain(url or "") in kept_domains:
             kept += 1
             continue
+        if keep_top > 0 and not done:
+            try:
+                rank = int((extra or {}).get("rank") or 0)
+            except (TypeError, ValueError):
+                rank = 0
+            if (rank and rank <= keep_top) or (not rank and not unranked):
+                ranked_kept += 1
+                continue
         remove.append({"id": novel_id, "title": title, "done": done, "total": total})
     return {
         "novels": [item for item in remove if _wanted(item, kind)],
@@ -150,6 +163,7 @@ def find(kind: str = "all") -> Dict[str, Any]:
         "kept": kept,
         "kept_by": sorted(_keeping),
         "behind": behind,
+        "ranked_kept": ranked_kept,
     }
 
 
@@ -158,14 +172,14 @@ def status() -> Dict[str, Any]:
         return dict(_state)
 
 
-def start(kind: str = "all") -> Dict[str, Any]:
+def start(kind: str = "all", keep_top: int = 0, unranked: bool = True) -> Dict[str, Any]:
     """Remove them in the background (a novel's folder can take a while on a drive)."""
     if kind not in KINDS:
         raise ValueError(f"Remove {', '.join(KINDS)} unfinished novels, not {kind}")
     with _lock:
         if _state["running"]:
             return dict(_state)
-        found = find(kind)["novels"]
+        found = find(kind, keep_top, unranked)["novels"]
         _state.update(
             running=True, kind=kind, done=0, total=len(found), failed=0, error="", current=""
         )

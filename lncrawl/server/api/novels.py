@@ -134,6 +134,12 @@ def downloaded_counts() -> Dict[str, int]:
     details, or a download that never got going. The Reader marks those so
     their chapters can be fetched.
     """
+    # chapters whose text is here but not marked are marked in the background,
+    # so the next look at the library is right (not only after opening a novel)
+    try:
+        ctx.chapters.mark_all_downloaded_soon()
+    except Exception:
+        pass  # the counts are still given
     with ctx.db.session() as sess:
         rows = sess.exec(
             sq.select(Chapter.novel_id, sq.func.count())
@@ -141,6 +147,14 @@ def downloaded_counts() -> Dict[str, int]:
             .group_by(sq.col(Chapter.novel_id))
         ).all()
     return {novel_id: int(count or 0) for novel_id, count in rows}
+
+
+@router.get(
+    "s/gone",
+    summary="Novels whose site no longer hosts most of their chapters, as {novel_id: counts}",
+)
+def gone_novels() -> Dict[str, Dict[str, int]]:
+    return ctx.novels.gone_at_source()
 
 
 @router.get(
@@ -152,12 +166,14 @@ def unfinished_novels(
     progress_only: bool = Query(
         default=False, description="Only how a removal is going, without counting again"
     ),
+    keep_top: int = Query(default=0, description="Keep details-only novels ranked this or better"),
+    unranked: bool = Query(default=True, description="With keep_top: also those with no rank"),
 ) -> Dict[str, Any]:
     from ...services import unfinished
 
     if progress_only:
         return {"removing": unfinished.status()}
-    found = unfinished.find()
+    found = unfinished.find(keep_top=keep_top, unranked=unranked)
     return {
         "count": len(found["novels"]),
         "details_only": found["details_only"],
@@ -166,6 +182,7 @@ def unfinished_novels(
         "kept": found["kept"],
         "kept_by": found.get("kept_by", []),
         "behind": found.get("behind", 0),
+        "ranked_kept": found.get("ranked_kept", 0),
         "removing": unfinished.status(),
     }
 
@@ -177,11 +194,13 @@ def unfinished_novels(
 )
 def remove_unfinished_novels(
     kind: str = Query(default="all", description="details, partial or all"),
+    keep_top: int = Query(default=0, description="Keep details-only novels ranked this or better"),
+    unranked: bool = Query(default=True, description="With keep_top: also those with no rank"),
 ) -> Dict[str, Any]:
     from ...services import unfinished
 
     try:
-        return unfinished.start(kind)
+        return unfinished.start(kind, keep_top=keep_top, unranked=unranked)
     except ValueError as error:
         raise ServerError(400, str(error)) from error
 
@@ -195,7 +214,7 @@ _storage: Dict[str, Any] = {"measuring": False, "measured_at": None, "result": N
 
 
 # What each folder inside a novel's folder holds, for the space breakdown.
-_KINDS = {"images": "pages", "artifacts": "ebooks", "chapters": "text"}
+_KINDS = {"images": "pages", "artifacts": "ebooks", "chapters": "text", "videos": "videos"}
 
 
 def _measure_storage() -> None:

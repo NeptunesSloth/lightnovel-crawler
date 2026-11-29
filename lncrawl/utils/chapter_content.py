@@ -26,6 +26,7 @@ def has_chapter_content(body: str) -> bool:
 
 _SKIPPED = frozenset({"script", "style", "template"})
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+_MEDIA = frozenset({"img", "video"})
 
 
 @lru_cache(maxsize=512)
@@ -58,7 +59,8 @@ def _has_content(body: str) -> bool:
             text.append(element.text)
             if not inner:
                 text_outside_headings.append(element.text)
-        if tag == "img" and str(element.get("src", "")).strip():
+        if tag in _MEDIA and str(element.get("src", "")).strip():
+            # a picture, or the player of an episode kept in the library
             has_image = True
             has_image_outside_headings = has_image_outside_headings or not inner
         stack.extend((child, False, inner) for child in reversed(element))
@@ -89,4 +91,7 @@ def _has_content_slow(body: str) -> bool:
             heading.decompose()
         text = _normalized_text(soup.get_text(" ", strip=True))
         text = text.replace(notice, "").strip(". \t\r\n\u200b\ufeff")
-    return bool(text or any(str(image.get("src", "")).strip() for image in soup.select("img[src]")))
+    return bool(
+        text
+        or any(str(media.get("src", "")).strip() for media in soup.select("img[src], video[src]"))
+    )

@@ -87,7 +87,10 @@ def is_stand_in_cover(cover_file: Path) -> bool:
             small = img.convert("RGB").resize((80, 103))
         flat = small.quantize(colors=64).convert("RGB")
         diff = sum(abs(a - b) for a, b in zip(small.tobytes(), flat.tobytes())) / (80 * 103 * 3)
-        return diff < 3.0
+        # Drawn ones measure up to about 4.3: at 3.0, one in forty was not
+        # recognised (and a test of it failed now and then). The exact size
+        # above does most of the telling; this only rules out a busy picture.
+        return diff < 6.0
     except Exception:
         return False
 

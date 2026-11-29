@@ -6,7 +6,8 @@ In order, stopping as soon as nothing is missing:
 2. the novel's own site, asked again for just the missing chapters;
 3. other sites that have the same title: their chapter lists are read and the
    chapters whose names match a missing one are downloaded straight into this
-   novel.
+   novel. A manga's chapters are matched by their number (sites name them
+   differently), and their pages are downloaded from that site there and then.
 
 Nothing else is added to the library. It used to need another copy of the
 novel there: a novel on its own had "No other copy", and the search of other
@@ -14,13 +15,14 @@ sites worked by adding each site's whole novel as a second library entry.
 """
 
 import re
-from typing import Dict, List
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 import sqlmodel as sq
 
 from ....context import ctx
 from ....core import Chapter as CrawlerChapter, Novel as CrawlerNovel
-from ....dao import Chapter
+from ....dao import Chapter, ChapterImage
 from ....enums import JobType
 from ....utils.chapter_content import has_chapter_content
 from ....utils.time_utils import current_timestamp
@@ -32,8 +34,37 @@ MAX_SEARCH_SOURCES = 12
 MAX_MATCH_SOURCES = 2
 
 
+# Manga sites asked first for a manga's missing chapters: large, and quick to answer.
+MANGA_FIRST = ("weebcentral.com", "mangapill.com", "natomanga.com", "mangadex.org")
+
+_RE_NUMBER = re.compile(r"(?:chapter|chap|ch|episode|ep)\.?\s*(\d+(?:\.\d+)?)", re.I)
+
+
 def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+
+
+def chapter_number(title: str) -> Optional[str]:
+    """The chapter's number as its title gives it ("Chapter 12.5: …" → "12.5"), if it does."""
+    match = _RE_NUMBER.search(title or "")
+    if not match:
+        return None
+    number = match.group(1)
+    return number.rstrip("0").rstrip(".") if "." in number else str(int(number))
+
+
+def _by_number(chapters: List[Any]) -> Dict[str, Any]:
+    """Chapters by their number, leaving out any number two of them share."""
+    found: Dict[str, Any] = {}
+    twice = set()
+    for chapter in chapters:
+        number = chapter_number(chapter.title or "")
+        if number is None:
+            continue
+        if number in found:
+            twice.add(number)
+        found[number] = chapter
+    return {number: chapter for number, chapter in found.items() if number not in twice}
 
 
 class HealNovelHandler(BaseHandler):
@@ -121,12 +152,30 @@ class HealNovelHandler(BaseHandler):
 
         # 3) other sites with the same title: read their chapter lists and
         # download the chapters named like a missing one straight into this novel
-        wanted = _norm(novel.title)
+        manga = bool(getattr(novel, "manga", False))
+        names = {_norm(novel.title)}
+        names.update(
+            _norm(str(t))
+            for t in (getattr(novel, "extra", None) or {}).get("alt_titles") or []
+            if t
+        )
+        names.discard("")
         by_title: Dict[str, Chapter] = {_norm(c.title): c for c in missing if c.title}
         tried = 0
         matched = 0
         elsewhere = 0
-        for src in ctx.sources.list(can_search=True):
+        fuller: Dict[str, Any] = {}
+        if manga:
+            # manga sites only, the large ones first
+            sources = ctx.sources.list(can_search=True, has_manga=True)
+            sources.sort(
+                key=lambda src: (
+                    MANGA_FIRST.index(src.domain) if src.domain in MANGA_FIRST else len(MANGA_FIRST)
+                )
+            )
+        else:
+            sources = ctx.sources.list(can_search=True)
+        for src in sources:
             if self.signal.is_set():
                 raise AbortedException()
             if src.domain == novel.domain:
@@ -149,14 +198,14 @@ class HealNovelHandler(BaseHandler):
             except Exception as e:
                 ctx.logger.debug(f"Fill missing: search failed on {src.domain}: {e}")
                 continue
-            hit = next((r for r in results or [] if _norm(r.title) == wanted), None)
+            hit = next((r for r in results or [] if _norm(r.title) in names), None)
             if not hit:
                 continue
             matched += 1
 
             self._set_extra(phase="downloading", source=src.domain)
             try:
-                got = self._from_other_site(hit.url, by_title)
+                got = self._from_other_site(hit.url, by_title, manga, fuller)
             except AbortedException:
                 raise
             except Exception as e:
@@ -194,26 +243,58 @@ class HealNovelHandler(BaseHandler):
             )
         else:
             message = f"{novel.domain} would not give the missing chapters."
+        have_now = len(ctx.chapters.list(novel_id=novel_id))
+        if fuller and fuller["chapters"] > have_now:
+            # that site lists chapters this novel has no place for: the whole
+            # copy can be downloaded from there
+            message += (
+                f" {fuller['site']} lists {fuller['chapters']} chapters where this has "
+                f"{have_now}: its copy can be downloaded whole."
+            )
+            self._set_extra(phase="done", healed=healed, message=message, fuller=fuller)
+            return
         self._set_extra(phase="done", healed=healed, message=message)
 
-    def _from_other_site(self, url: str, by_title: Dict[str, Chapter]) -> List[str]:
+    def _from_other_site(
+        self,
+        url: str,
+        by_title: Dict[str, Chapter],
+        manga: bool = False,
+        fuller: Optional[Dict[str, Any]] = None,
+    ) -> List[str]:
         """Download the chapters ``by_title`` names from the novel at ``url``; the titles got.
 
-        Text chapters only: a manga chapter's pages belong to the site they
-        came from. Nothing of the other site's novel is kept in the library.
+        A novel's chapters are matched by name and only their text is taken. A
+        manga's are matched by name or by number, and their pages are
+        downloaded from that site at once (its image host may only answer to
+        it); a chapter is taken only when every page came. Nothing else of the
+        other site's novel is kept in the library.
         """
         got: List[str] = []
+        by_number = _by_number(list(by_title.values())) if manga else {}
         with ctx.crawler.prepare_crawler(self.user.id, url, self.signal) as crawler:
             try:
                 listing = CrawlerNovel(url=url)
                 crawler.read_novel(listing)
                 crawler.format_novel(listing)
-                for theirs in listing.chapters or []:
+                theirs_all = listing.chapters or []
+                if fuller is not None and len(theirs_all) > int(fuller.get("chapters") or 0):
+                    fuller.update(
+                        url=url,
+                        chapters=len(theirs_all),
+                        site=re.sub(r"^www\.", "", urlsplit(url).netloc.lower()),
+                    )
+                for theirs in theirs_all:
                     if self.signal.is_set():
                         raise AbortedException()
                     title = _norm(theirs.title or "")
                     target = by_title.get(title)
-                    if target is None or title in got:
+                    if target is None and manga:
+                        target = by_number.get(chapter_number(theirs.title or "") or "")
+                    if target is None:
+                        continue
+                    key = _norm(target.title)
+                    if key in got:
                         continue
                     model = CrawlerChapter(url=theirs.url, id=target.serial, title=theirs.title)
                     try:
@@ -224,13 +305,18 @@ class HealNovelHandler(BaseHandler):
                     except Exception as e:
                         ctx.logger.debug(f"Fill missing: chapter {theirs.url} failed: {e}")
                         continue
-                    if not model.body or not has_chapter_content(model.body) or model.images:
+                    if not model.body or not has_chapter_content(model.body):
+                        continue
+                    if model.images and not manga:
+                        continue
+                    if model.images and not self._pages_from(crawler, target, model.images):
                         continue
                     ctx.files.save_text(target.content_file, model.body)
                     extra = dict(**target.extra)
                     extra.pop("download_status", None)
                     extra.pop("download_error", None)
                     extra["filled_from"] = theirs.url
+                    extra["image_count"] = len(model.images or {})
                     with ctx.db.session() as sess:
                         sess.exec(
                             sq.update(Chapter)
@@ -238,7 +324,36 @@ class HealNovelHandler(BaseHandler):
                             .values(is_done=True, extra=extra, updated_at=current_timestamp())
                         )
                         sess.commit()
-                    got.append(title)
+                    got.append(key)
             finally:
                 crawler.close()
         return got
+
+    def _pages_from(self, crawler: Any, target: Chapter, images: Dict[str, str]) -> bool:
+        """Download a chapter's pages with the other site's crawler. Whether all came."""
+        files = []
+        for image_id, image_url in images.items():
+            if self.signal.is_set():
+                raise AbortedException()
+            file = ctx.files.resolve(f"novels/{target.novel_id}/images/{image_id}.jpg")
+            try:
+                crawler.download_image(image_url, file)
+            except AbortedException:
+                raise
+            except Exception as e:
+                ctx.logger.debug(f"Fill missing: page {image_url} failed: {e}")
+            if not file.is_file() or not file.stat().st_size:
+                for done in files:  # none of a chapter that did not come whole
+                    done.unlink(missing_ok=True)
+                file.unlink(missing_ok=True)
+                return False
+            files.append(file)
+        ctx.images.sync(target, images)
+        with ctx.db.session() as sess:
+            sess.exec(
+                sq.update(ChapterImage)
+                .where(sq.col(ChapterImage.id).in_(list(images)))
+                .values(is_done=True)
+            )
+            sess.commit()
+        return True

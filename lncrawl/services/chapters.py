@@ -1,3 +1,6 @@
+import logging
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import sqlmodel as sq
@@ -9,6 +12,13 @@ from ..dao.chapter import ChapterTranslation
 from ..exceptions import ServerErrors
 from ..server.models import Paginated, ReadChapterResponse
 from ..server.models.novel import ChapterGap, NovelCompleteness
+
+logger = logging.getLogger(__name__)
+
+# The library list asks for a recount of downloaded chapters; it runs this often at most.
+RECOUNT_EVERY = 15 * 60
+_recount_lock = threading.Lock()
+_recount: Dict[str, Any] = {"running": False, "at": -RECOUNT_EVERY}
 
 
 class ChapterService:
@@ -72,6 +82,61 @@ class ChapterService:
             complete=bool(serials) and not gaps,
             gaps=gaps,
         )
+
+    def mark_all_downloaded(self) -> int:
+        """Mark, in every partly downloaded novel, the chapters whose text is here. How many.
+
+        The library said "516/520 downloaded" of a novel that had all 520, until
+        the novel was opened (which marks them). This does the same for every
+        such novel at once, so the list is right without opening each.
+        """
+        with ctx.db.session() as sess:
+            # only novels with something downloaded: one with nothing has no
+            # files to find, and a library has millions of such chapter rows
+            started = sq.select(Chapter.novel_id).where(sq.col(Chapter.is_done).is_(True))
+            rows = sess.exec(
+                sq.select(Chapter.novel_id, Chapter.serial).where(
+                    sq.col(Chapter.is_done).is_(False),
+                    sq.col(Chapter.novel_id).in_(started),
+                )
+            ).all()
+        unmarked: Dict[str, List[int]] = {}
+        for novel_id, serial in rows:
+            unmarked.setdefault(novel_id, []).append(serial)
+        books = getattr(ctx, "books", None)
+        marked = 0
+        for novel_id, serials in unmarked.items():
+            try:
+                if books is not None and books.unavailable(novel_id):
+                    continue
+                have = ctx.files.chapters_with_content(novel_id, serials)
+            except Exception:
+                continue
+            if have:
+                self._mark_downloaded(novel_id, have)
+                marked += len(have)
+        return marked
+
+    def mark_all_downloaded_soon(self) -> None:
+        """The same in the background, at most once in a while (the library list asks)."""
+        now = time.monotonic()
+        with _recount_lock:
+            if _recount["running"] or now - _recount["at"] < RECOUNT_EVERY:
+                return
+            _recount.update(running=True, at=now)
+
+        def run() -> None:
+            try:
+                marked = self.mark_all_downloaded()
+                if marked:
+                    logger.info(f"Marked {marked} chapter(s) as downloaded: their text was here")
+            except Exception as error:
+                logger.warning(f"Could not recount downloaded chapters: {error}")
+            finally:
+                with _recount_lock:
+                    _recount["running"] = False
+
+        threading.Thread(target=run, daemon=True, name="recount").start()
 
     def _mark_downloaded(self, novel_id: str, have: Any) -> None:
         """Say so in the database for chapters whose text is here but not marked.

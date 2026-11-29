@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from .caching import blob_response, text_blob
+from .theme import themed
 
 router = APIRouter()
 
@@ -403,6 +404,7 @@ _READER_HTML = """<!DOCTYPE html>
   </div>
 
   <div id="view-library">
+    <div id="lib-home"></div>
     <div id="lib-continue-wrap" class="hidden">
       <div class="shelf-title">⏵ Continue reading
         <a id="lib-continue-all" class="see-all" title="Show everything you are reading, last read first"></a></div>
@@ -457,7 +459,8 @@ _READER_HTML = """<!DOCTYPE html>
     <div class="toolbar filters hidden" id="lib-filters">
       <select id="lib-kind" title="Media type">
         <option value="">All media</option>
-        <option value="novel">Novels</option>
+        <option value="novel">Light novels</option>
+        <option value="anime">Anime</option>
         <option value="comic">All comics</option>
         <option value="manga">Manga (Japanese)</option>
         <option value="manhwa">Manhwa (Korean)</option>
@@ -469,6 +472,7 @@ _READER_HTML = """<!DOCTYPE html>
         <option value="started">Hide details-only</option>
         <option value="partial">Partly downloaded</option>
         <option value="none">Details only</option>
+        <option value="gone">Not on its site</option>
       </select>
       <input id="lib-tag" type="text" list="lib-tag-list" autocomplete="off"
              placeholder="Tags: romance, fantasy, -harem" title="Show novels with every tag listed; put - before a tag to hide it" />
@@ -524,6 +528,10 @@ _READER_HTML = """<!DOCTYPE html>
           <label><input type="radio" name="unf-kind" value="partial" /> <span id="unf-partial">Partly downloaded</span></label>
           <label><input type="radio" name="unf-kind" value="all" checked /> <span id="unf-all">Both</span></label>
         </div>
+        <div style="margin:8px 0 0">
+          <label title="A discovery adds every novel of a site. Novels with only their details that the site ranks this place or better are kept; the rest go. Leave empty to not look at rankings. Places are known once you have read the site's ranking (⋯ More).">Keep details-only ones ranked in the top <input id="unf-top" type="number" min="0" step="100" style="width:6em" placeholder="any" /> on their site</label>
+          <label style="display:block;margin-top:4px"><input type="checkbox" id="unf-unranked" /> Also delete those with no rank known</label>
+        </div>
         <p class="muted" id="unf-note"></p>
         <div class="toolbar" style="margin:8px 0 0">
           <button id="unf-go">🗑 Delete</button>
@@ -563,6 +571,7 @@ _READER_HTML = """<!DOCTYPE html>
       <div class="shelf-title">🔖 Bookmarks <span class="muted" id="lib-bmks-count"></span></div>
       <div id="lib-bmks-list"></div>
     </div>
+    <div id="lib-rows"></div>
     <p class="muted" id="lib-status">Loading your library…</p>
     <span id="lib-web-row" class="hidden">
       <button id="lib-web-btn" title="Look for this on the sources the app can download from"></button>
@@ -580,6 +589,7 @@ _READER_HTML = """<!DOCTYPE html>
   </div>
 
   <div id="view-novel" class="hidden">
+    <div id="novel-banner" aria-hidden="true"><i></i></div>
     <img id="novel-cover" class="hidden" alt="" />
     <h2 id="novel-title"></h2>
     <p class="meta muted" id="novel-meta"></p>
@@ -986,7 +996,7 @@ _READER_HTML = """<!DOCTYPE html>
   }
 
   var els = {};
-  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","peek-btn","peek-box","lib-clear","lib-cats",
+  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-top","unf-unranked","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","peek-btn","peek-box","lib-clear","lib-cats",
    "lib-update","lib-status","lib-list","view-novel","novel-cover","novel-title","novel-meta","novel-tags",
    "novel-synopsis","continue-btn","heal-btn","heal-msg","chap-list","chap-more-wrap","chap-more",
    "view-reader","reader-title","reader-content","prev-btn","next-btn","reader-pos","font-up",
@@ -1089,7 +1099,7 @@ _READER_HTML = """<!DOCTYPE html>
       lib.latest = m || {};
       if (lib.all.length) { renderLibrary(); notifyNew(); }
     }).catch(function () { lib.latest = {}; });
-    loadDownloadedCounts();
+    loadDownloadedCounts(); loadGone();
     loadBooks();
     loadShelves();
     fetchAllNovels("").then(function (items) {
@@ -1162,8 +1172,9 @@ _READER_HTML = """<!DOCTYPE html>
   // What kind of comic a novel is. The library only records manga or not, so
   // the kind comes from its tags, then from its original language.
   function mediaType(n) {
-    if (!n.manga) return "novel";
     var tags = (n.tags || []).join(" ").toLowerCase();
+    // an anime's episodes are videos; its sources tag it so
+    if (!n.manga) return (" " + tags + " ").indexOf(" anime ") >= 0 ? "anime" : "novel";
     if (tags.indexOf("manhwa") >= 0) return "manhwa";
     if (tags.indexOf("manhua") >= 0) return "manhua";
     var lang = (n.language || "").toLowerCase().slice(0, 2);
@@ -1461,6 +1472,206 @@ _READER_HTML = """<!DOCTYPE html>
   function renderLibrary() {
     posMemo = loadPos();
     try { renderLibraryNow(); } finally { posMemo = null; }
+    try { renderHome(); } catch (e) { /* the list below still works */ }
+  }
+
+  // ---- Library home: where reading stopped, what is on the drive, and rows of covers ----
+  // Laid out after AniList, Webtoon and Kitsu: covers in rows under plain headings.
+  // With a kind chosen, a search or a filter, the full list shows instead.
+  var KIND_NAMES = { anime: "Anime", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novels" };
+  var KIND_ONE = { anime: "Anime", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novel" };
+  var homeDisk = { storage: null, jobs: null, at: 0 };
+  var HOME = "lncrawl_reader_home";  // "all": open on the full list instead of the home rows
+  function homeFiltered() {
+    if (lib.everyOne === undefined) { try { lib.everyOne = localStorage.getItem(HOME) === "all"; } catch (e) { lib.everyOne = false; } }
+    var v = function (id) { var e = document.getElementById(id); return e ? (e.type === "checkbox" ? e.checked : e.value) : ""; };
+    return !!(els["search"].value.trim() || v("lib-kind") || v("lib-dl") || v("lib-tag") || v("lib-shelf") ||
+      v("lib-favonly") || v("lib-noch") || lib.cat || lib.manage || lib.everyOne);
+  }
+  function homeUnit(n) { return mediaType(n) === "anime" ? "episodes" : "chapters"; }
+  function homeLine(n) {
+    var total = n.chapter_count || 0, got = (lib.got && lib.got[n.id]) || 0;
+    if (lib.got && got && got < total) return { text: KIND_ONE[mediaType(n)] + " · " + got + " of " + total + " on disk", part: true };
+    return { text: KIND_ONE[mediaType(n)] + " · " + total + " " + homeUnit(n), part: false };
+  }
+  function homeItem(n, tag, pct) {
+    var a = document.createElement("div"); a.className = "home-item"; a.title = n.title || "";
+    var art = document.createElement("div"); art.className = "art";
+    var img = document.createElement("img"); img.alt = ""; img.loading = "lazy";
+    if (n.cover_available) loadCover(img, n.id);
+    art.appendChild(img);
+    if (tag) { var em = document.createElement("em"); em.textContent = tag; art.appendChild(em); }
+    a.appendChild(art);
+    if (pct) { var bar = document.createElement("div"); bar.className = "bar"; var i = document.createElement("i"); i.style.width = pct + "%"; bar.appendChild(i); a.appendChild(bar); }
+    var b = document.createElement("b"); b.textContent = n.title || "Untitled"; a.appendChild(b);
+    var line = homeLine(n), sm = document.createElement("small"); sm.textContent = line.text; if (line.part) sm.className = "part"; a.appendChild(sm);
+    a.addEventListener("click", function () { openNovel(n); });
+    return a;
+  }
+  function homeRow(box, title, items, count, kind) {
+    if (!items.length) return;
+    var sec = document.createElement("section"); sec.className = "home-row";
+    var h = document.createElement("h2"); h.textContent = title;
+    if (count) { var c = document.createElement("span"); c.className = "n"; c.textContent = count.toLocaleString(); h.appendChild(c); }
+    if (kind) { var all = document.createElement("a"); all.textContent = "See all"; all.addEventListener("click", function () { homeKind(kind); }); h.appendChild(all); }
+    sec.appendChild(h);
+    var strip = document.createElement("div"); strip.className = "home-strip";
+    items.forEach(function (it) { strip.appendChild(it); });
+    sec.appendChild(strip); box.appendChild(sec);
+  }
+  function homeKind(kind) {
+    // "all" is every series as one list; "home" the rows
+    lib.everyOne = kind === "all";
+    try { localStorage.setItem(HOME, lib.everyOne ? "all" : "home"); } catch (e) {}
+    els["lib-kind"].value = kind === "partial" || kind === "all" || kind === "home" ? "" : kind;
+    els["lib-dl"].value = kind === "partial" ? "partial" : "";
+    renderLibrary();
+    window.scrollTo(0, 0);
+  }
+  function homeReading(all) {
+    var byId = {}; all.forEach(function (n) { byId[n.id] = n; });
+    var out = [], posMap = loadPos();
+    Object.keys(posMap).forEach(function (id) {
+      var n = byId[id], pe = posOf(id);
+      if (n && pe && progressOf(n) !== "finished") out.push({ n: n, pe: pe });
+    });
+    out.sort(function (a, b) { return (b.pe.ts || 0) - (a.pe.ts || 0); });
+    return out;
+  }
+  function homeDiskLoad() {
+    if (Date.now() - homeDisk.at < 20000) return;
+    homeDisk.at = Date.now();
+    api("/novels/storage").then(function (s) { homeDisk.storage = s; renderHomeDisk(); }).catch(function () {});
+    api("/jobs/downloads").then(function (j) { homeDisk.jobs = j || []; renderHomeDisk(); }).catch(function () {});
+  }
+  function fmtGB(bytes) { return bytes >= 1e12 ? (bytes / 1e12).toFixed(1) + " TB" : Math.round(bytes / 1e9).toLocaleString() + " GB"; }
+  function renderHomeDisk() {
+    var box = document.getElementById("home-disk");
+    if (!box) return;
+    var all = (lib.everything || lib.all || []);
+    var ready = 0, partial = 0;
+    if (lib.got) all.forEach(function (n) { var st = downloadState(n); if (st === "complete") ready++; else if (st === "partial") partial++; });
+    box.innerHTML = "";
+    var fact = function (big, small) { var f = document.createElement("div"); f.className = "fact"; var b = document.createElement("b"); b.textContent = big; var s = document.createElement("small"); s.textContent = small; f.appendChild(b); f.appendChild(s); box.appendChild(f); };
+    fact(ready.toLocaleString(), "ready to use offline");
+    fact(partial.toLocaleString(), "not fully downloaded");
+    var st = homeDisk.storage;
+    if (st && st.total) fact(fmtGB(st.total), "in the library" + (st.free != null ? " · " + fmtGB(st.free) + " free" : ""));
+    else if (st && st.free != null) fact(fmtGB(st.free), "free on the library's drive");
+    var running = (homeDisk.jobs || []).filter(function (j) { return /RUNNING|PENDING/.test(j.status || ""); }).slice(0, 2);
+    if (running.length) {
+      var jobs = document.createElement("div"); jobs.className = "jobs";
+      running.forEach(function (j) {
+        var row = document.createElement("div"); row.className = "home-job";
+        var t = document.createElement("span"); t.textContent = j.title || "Download";
+        var m = document.createElement("div"); m.className = "m"; var i = document.createElement("i");
+        i.style.width = (j.total ? Math.min(100, Math.round(100 * j.done / j.total)) : 0) + "%"; m.appendChild(i);
+        var c = document.createElement("small"); c.textContent = j.total ? (j.done || 0).toLocaleString() + " of " + j.total.toLocaleString() : "starting";
+        row.appendChild(t); row.appendChild(m); row.appendChild(c); jobs.appendChild(row);
+      });
+      box.appendChild(jobs);
+    }
+    var go = document.createElement("a"); go.href = "/downloads"; go.target = "_blank"; go.textContent = "Downloads";
+    box.appendChild(go);
+  }
+  function renderHome() {
+    var box = document.getElementById("lib-home");
+    var view = els["view-library"];
+    var all = (lib.everything || lib.all || []).filter(function (n) { return !(hideNSFW() && isNSFW(n)); });
+    var home = !homeFiltered() && all.length > 0;
+    view.classList.toggle("at-home", home);
+    box.innerHTML = "";
+
+    // the five kinds, with how many of each: always shown, so a kind is one click away
+    var counts = { anime: 0, manga: 0, manhwa: 0, manhua: 0, novel: 0 };
+    all.forEach(function (n) { counts[mediaType(n)] = (counts[mediaType(n)] || 0) + 1; });
+    var partials = lib.got ? all.filter(function (n) { return downloadState(n) === "partial"; }).length : 0;
+    var chosen = els["lib-dl"].value === "partial" ? "partial" : (els["lib-kind"].value || (lib.everyOne ? "all" : (homeFiltered() ? "" : "home")));
+    var tabs = document.createElement("div"); tabs.className = "home-kinds"; tabs.setAttribute("role", "group"); tabs.setAttribute("aria-label", "What to show");
+    var tab = function (key, name, n) {
+      var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-k", key);
+      b.setAttribute("aria-pressed", chosen === key ? "true" : "false");
+      b.appendChild(document.createTextNode(name));
+      if (n) { var c = document.createElement("span"); c.textContent = n.toLocaleString(); b.appendChild(c); }
+      b.addEventListener("click", function () { homeKind(key); });
+      tabs.appendChild(b);
+    };
+
+    if (home) {
+      var reading = homeReading(all);
+      if (reading.length) {
+        var hero = document.createElement("div"); hero.className = "home-hero";
+        var r0 = reading[0], n0 = r0.n;
+        var now = document.createElement("div"); now.className = "home-now";
+        var wash = document.createElement("div"); wash.className = "wash"; now.appendChild(wash);
+        var big = document.createElement("img"); big.className = "big"; big.alt = "";
+        big.onload = function () { wash.style.backgroundImage = "url(" + JSON.stringify(big.src) + ")"; };
+        if (n0.cover_available) loadCover(big, n0.id);
+        now.appendChild(big);
+        var txt = document.createElement("div");
+        var kick = document.createElement("div"); kick.className = "kicker"; kick.textContent = "Pick up where you left off";
+        var h = document.createElement("h2"); h.textContent = n0.title || "Untitled";
+        var unit = mediaType(n0) === "anime" ? "Episode " : "Chapter ";
+        var where = document.createElement("div"); where.className = "where";
+        where.textContent = KIND_ONE[mediaType(n0)] + (r0.pe.serial ? " · " + unit + r0.pe.serial + (n0.chapter_count ? " of " + n0.chapter_count : "") : "") + (r0.pe.ts ? " · " + timeAgo(r0.pe.ts) : "");
+        txt.appendChild(kick); txt.appendChild(h); txt.appendChild(where);
+        if (r0.pe.serial && n0.chapter_count) {
+          var meter = document.createElement("div"); meter.className = "meter"; var mi = document.createElement("i");
+          mi.style.width = Math.min(100, Math.round(100 * r0.pe.serial / n0.chapter_count)) + "%"; meter.appendChild(mi); txt.appendChild(meter);
+        }
+        var resume = document.createElement("button"); resume.className = "primary";
+        resume.textContent = "Resume " + unit.toLowerCase() + (r0.pe.serial || "");
+        resume.addEventListener("click", function () { current = { novel: n0, chapters: [], offset: 0 }; openChapter(r0.pe.id); });
+        var open = document.createElement("button"); open.className = "ghost"; open.textContent = mediaType(n0) === "anime" ? "Episodes" : "Chapters";
+        open.addEventListener("click", function () { openNovel(n0); });
+        txt.appendChild(resume); txt.appendChild(open);
+        now.appendChild(txt); hero.appendChild(now);
+        var next = document.createElement("div"); next.className = "home-next";
+        var nh = document.createElement("h3"); nh.textContent = reading.length > 1 ? "Also in progress" : "Nothing else in progress"; next.appendChild(nh);
+        reading.slice(1, 5).forEach(function (r) {
+          var m = document.createElement("div"); m.className = "home-mini";
+          var im = document.createElement("img"); im.alt = ""; if (r.n.cover_available) loadCover(im, r.n.id);
+          var t = document.createElement("div"); t.className = "t";
+          var b = document.createElement("b"); b.textContent = r.n.title || "Untitled";
+          var sm = document.createElement("small");
+          sm.textContent = KIND_ONE[mediaType(r.n)] + (r.pe.serial ? " · " + (mediaType(r.n) === "anime" ? "Episode " : "Chapter ") + r.pe.serial + (r.n.chapter_count ? " of " + r.n.chapter_count : "") : "");
+          t.appendChild(b); t.appendChild(sm);
+          m.appendChild(im); m.appendChild(t);
+          if (r.pe.serial && r.n.chapter_count) { var pm = document.createElement("div"); pm.className = "pm"; var pi = document.createElement("i"); pi.style.width = Math.min(100, Math.round(100 * r.pe.serial / r.n.chapter_count)) + "%"; pm.appendChild(pi); m.appendChild(pm); }
+          m.addEventListener("click", function () { current = { novel: r.n, chapters: [], offset: 0 }; openChapter(r.pe.id); });
+          next.appendChild(m);
+        });
+        hero.appendChild(next);
+        box.appendChild(hero);
+      }
+      var disk = document.createElement("div"); disk.className = "home-disk"; disk.id = "home-disk";
+      box.appendChild(disk);
+      renderHomeDisk(); homeDiskLoad();
+    }
+
+    tab("home", "Home", 0);
+    tab("all", "Everything", all.length);
+    ["anime", "manga", "manhwa", "manhua", "novel"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
+    if (partials) tab("partial", "Not fully downloaded", partials);
+    box.appendChild(tabs);
+    var rowsBox = document.getElementById("lib-rows");
+    rowsBox.innerHTML = "";
+    if (!home) return;
+    box = rowsBox;  // the rows go below the sort and filter bar
+
+    var ROW = 24;
+    var fresh = all.filter(function (n) { return hasNewChapters(n); }).slice(0, ROW).map(function (n) {
+      var got = (lib.got && lib.got[n.id]) || 0, pe = posOf(n.id);
+      return homeItem(n, "new", n.chapter_count && pe && pe.serial ? Math.round(100 * pe.serial / n.chapter_count) : 0);
+    });
+    homeRow(box, "New since you last read", fresh);
+    var added = all.slice().sort(function (a, b) { return (b.created_at || 0) - (a.created_at || 0); }).slice(0, ROW).map(function (n) { return homeItem(n); });
+    homeRow(box, "Recently added", added);
+    ["anime", "manga", "manhwa", "manhua", "novel"].forEach(function (k) {
+      var items = all.filter(function (n) { return mediaType(n) === k; });
+      items.sort(function (a, b) { return ((posOf(b.id) || {}).ts || b.created_at || 0) - ((posOf(a.id) || {}).ts || a.created_at || 0); });
+      homeRow(box, KIND_NAMES[k], items.slice(0, ROW).map(function (n) { return homeItem(n); }), items.length, k);
+    });
   }
   function renderLibraryNow() {
     saveView();
@@ -1538,7 +1749,8 @@ _READER_HTML = """<!DOCTYPE html>
     if (els["lib-nomtl"].checked) items = items.filter(function (n) { return !n.mtl; });
     if (els["lib-noch"].checked) items = items.filter(detailsOnly);
     var dl = els["lib-dl"].value;
-    if (dl && lib.got) items = items.filter(function (n) { return downloadState(n) === dl || (dl === "started" && downloadState(n) !== "none"); });
+    if (dl === "gone") items = items.filter(goneAtSource);
+    else if (dl && lib.got) items = items.filter(function (n) { return downloadState(n) === dl || (dl === "started" && downloadState(n) !== "none"); });
     els["lib-clear"].classList.toggle("hidden", !filtersActive());
 
     var sort = els["lib-sort"].value;
@@ -1622,7 +1834,14 @@ _READER_HTML = """<!DOCTYPE html>
   function buildCard(n) {
     {
       var c = document.createElement("div");
-      c.className = "card libcard" + (unreachable(n) ? " away" : "");
+      // which of the five shelves it stands on: its colour, and a spine down the edge
+      var shelf = mediaType(n);
+      c.className = "card libcard shelf-" + shelf + (unreachable(n) ? " away" : "");
+      var spine = document.createElement("div"); spine.className = "spine"; spine.setAttribute("aria-hidden", "true");
+      var spineName = document.createElement("b");
+      var spinePlate = document.createElement("span");
+      spinePlate.textContent = { novel: "Light novel", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", anime: "Anime" }[shelf];
+      spineName.appendChild(spinePlate); spine.appendChild(spineName); c.appendChild(spine);
 
       var img = document.createElement("img"); img.className = "cover"; img.alt = "";
       if (n.cover_available) loadCover(img, n.id);
@@ -1638,7 +1857,6 @@ _READER_HTML = """<!DOCTYPE html>
         toggleFav(n.id);
         renderLibrary();
       });
-      if (n.manga) { var bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "Manga"; h.appendChild(bd); }
       if (hasNewChapters(n)) {
         var fb = document.createElement("span"); fb.className = "badge fresh";
         fb.textContent = "● new chapters"; fb.title = "Chapters were added since you last read it";
@@ -1654,6 +1872,12 @@ _READER_HTML = """<!DOCTYPE html>
         var xb = document.createElement("span"); xb.className = "badge nochap";
         xb.textContent = "details only"; xb.title = "No chapters downloaded yet — open it, or use ⋯ More, to get them";
         h.appendChild(xb);
+      }
+      if (goneAtSource(n)) {
+        var gb = document.createElement("span"); gb.className = "badge nochap";
+        gb.textContent = "⛔ not on its site";
+        gb.title = lib.gone[n.id].not_here + " of its " + lib.gone[n.id].total + " chapters are no longer hosted by its site (taken down, or only a link to the publisher). Open it and use ✨ Fill missing chapters to look on other sites.";
+        h.appendChild(gb);
       }
       if (unreachable(n)) {
         var ab = document.createElement("span"); ab.className = "badge away";
@@ -1808,6 +2032,17 @@ _READER_HTML = """<!DOCTYPE html>
   function detailsOnly(n) {
     return !!lib.got && !lib.got[n.id];
   }
+  // lib.gone is {novel_id: {not_here, total}}: series their site no longer
+  // hosts (MangaDex keeps the page of one it took down, with chapters that
+  // only link to the publisher). They look like downloads that stopped.
+  function loadGone() {
+    return api("/novels/gone").then(function (m) {
+      var had = JSON.stringify(lib.gone || {});
+      lib.gone = m || {};
+      if (had !== JSON.stringify(lib.gone) && lib.all.length) { renderLibrary(); renderGetChapters(); }
+    }).catch(function () {});
+  }
+  function goneAtSource(n) { return !!(lib.gone && lib.gone[n.id]) && downloadState(n) !== "complete"; }
   // "complete", "partial" or "none": how much of a novel is downloaded
   function downloadState(n) {
     // chapters done without (they could not be had) count as there
@@ -1829,7 +2064,8 @@ _READER_HTML = """<!DOCTYPE html>
   }
   function partlyDownloaded() {
     if (!lib.got) return [];
-    return (lib.everything || []).filter(function (n) { return downloadState(n) === "partial" && !unreachable(n); });
+    // not ones their site no longer hosts: no download can finish those
+    return (lib.everything || []).filter(function (n) { return downloadState(n) === "partial" && !unreachable(n) && !goneAtSource(n); });
   }
   // The bulk download engine gets every chapter of these novels: one job per
   // site, which tunes its speed to the site, waits out blocks and hangs, and
@@ -1975,6 +2211,7 @@ _READER_HTML = """<!DOCTYPE html>
     els["unf-all"].textContent = "Both: " + unf.count + " novel(s)";
     var note = "Their reading positions go with them. This cannot be undone.";
     if (unf.kept) note += " " + unf.kept + " unfinished novel(s) are kept: a download still running or queued is working on them" + ((unf.kept_by || []).length ? " (the site download of " + unf.kept_by.join(", ") + ")" : "") + ". Pause or stop it to delete those too.";
+    if (unf.ranked_kept) note += " " + unf.ranked_kept + " details-only novel(s) are kept for their rank.";
     if (unf.behind) note += " " + unf.behind + " novel(s) that were fully downloaded and have new chapters since are not counted: those only need updating (to remove one anyway, use Select, then Delete).";
     els["unf-note"].textContent = note;
     var n = unfCount(unfKind());
@@ -1982,12 +2219,23 @@ _READER_HTML = """<!DOCTYPE html>
     els["unf-go"].textContent = "🗑 Delete " + n + " novel(s)";
   }
   document.querySelectorAll('input[name="unf-kind"]').forEach(function (r) { r.addEventListener("change", renderUnf); });
+  // Which details-only novels are kept for their rank, as the address's ending.
+  function unfRank() {
+    var top = parseInt(els["unf-top"].value, 10) || 0;
+    return top > 0 ? "keep_top=" + top + "&unranked=" + (els["unf-unranked"].checked ? "true" : "false") : "";
+  }
+  function recountUnf() {
+    els["unf-go"].disabled = true;
+    api("/novels/unfinished" + (unfRank() ? "?" + unfRank() : "")).then(function (found) { unf = found; renderUnf(); }).catch(function () {});
+  }
+  els["unf-top"].addEventListener("change", recountUnf);
+  els["unf-unranked"].addEventListener("change", recountUnf);
   els["lib-unfinished"].addEventListener("click", function () {
     els["lib-more"].open = false;
     els["lib-unf"].classList.remove("hidden");
     els["unf-pick"].classList.add("hidden");
     els["unf-progress"].classList.add("hidden");
-    api("/novels/unfinished").then(function (found) {
+    api("/novels/unfinished" + (unfRank() ? "?" + unfRank() : "")).then(function (found) {
       unf = found;
       if (found.removing && found.removing.running) { watchUnfinished(); return; }
       els["unf-pick"].classList.remove("hidden");
@@ -2002,7 +2250,7 @@ _READER_HTML = """<!DOCTYPE html>
     var kind = unfKind(), n = unfCount(kind);
     if (!n || !confirm("Delete " + n + " unfinished novel(s)? This cannot be undone.")) return;
     els["unf-go"].disabled = true;
-    api("/novels/unfinished/remove?kind=" + kind, { method: "POST" })
+    api("/novels/unfinished/remove?kind=" + kind + (unfRank() ? "&" + unfRank() : ""), { method: "POST" })
       .then(function () { watchUnfinished(); })
       .catch(function (e) { els["unf-go"].disabled = false; alert("Couldn't delete them: " + e.message); });
   });
@@ -2023,7 +2271,7 @@ _READER_HTML = """<!DOCTYPE html>
       var r = (progress && progress.removing) || {};
       showUnfProgress(r);
       if (r.running) { setTimeout(watchUnfinished, 1000); return; }
-      return api("/novels/unfinished").then(function (found) {
+      return api("/novels/unfinished" + (unfRank() ? "?" + unfRank() : "")).then(function (found) {
         showUnfProgress(found.removing || {});
         unf = found;
         loadLibrary(els["search"].value.trim());
@@ -3091,6 +3339,9 @@ _READER_HTML = """<!DOCTYPE html>
 
     var cover = els["novel-cover"];
     cover.classList.add("hidden"); cover.removeAttribute("src");
+    var wash = document.querySelector("#novel-banner i");
+    if (wash) wash.style.backgroundImage = "";
+    cover.onload = function () { if (wash && cover.src) wash.style.backgroundImage = "url(" + JSON.stringify(cover.src) + ")"; };
     if (novel.cover_available) loadCover(cover, novel.id);
 
     els["novel-tags"].innerHTML = "";
@@ -3293,6 +3544,19 @@ _READER_HTML = """<!DOCTYPE html>
           }
           btn.disabled = false; els["heal-btn"].disabled = false;
           els["heal-msg"].textContent = ex.message || (j.error ? ("Failed: " + j.error) : "Done.");
+          if (ex.fuller && ex.fuller.url) {
+            // another site has more of it than this entry has places for
+            var get = document.createElement("button");
+            get.className = "secondary"; get.style.marginLeft = "8px";
+            get.textContent = "⬇ Download the copy on " + ex.fuller.site + " (" + ex.fuller.chapters + " chapters)";
+            get.addEventListener("click", function () {
+              get.disabled = true;
+              api("/job/create/bulk-download", { method: "POST", body: JSON.stringify({ urls: [ex.fuller.url] }) })
+                .then(function () { get.textContent = "⬇ Downloading it: it shows in your library, and can be merged with this one when done"; })
+                .catch(function (e) { get.disabled = false; alert("Couldn't start the download: " + e.message); });
+            });
+            els["heal-msg"].appendChild(get);
+          }
           if (ex.healed) {
             current.chapters = []; current.offset = 0; current.listFrom = 0; els["chap-list"].innerHTML = "";
             loadChapters();
@@ -3352,6 +3616,7 @@ _READER_HTML = """<!DOCTYPE html>
       els["reader-pos"].textContent = "#" + (ch.serial || "");
       current.chapterId = chapterId;  // before the pages load: they stop if the chapter changes
       var imgCount = hydrateImages(els["reader-content"], chapterId);
+      var hasVideo = hydrateVideo(els["reader-content"], novel, chapterId, res.next_id);
       els["fit-btn"].classList.toggle("hidden", imgCount < 2);
       applyFit();
       savePos(novel.id, chapterId, ch.serial);
@@ -3370,7 +3635,7 @@ _READER_HTML = """<!DOCTYPE html>
       }
       // a short text chapter that fits on screen never scrolls, so count it
       // read in full; manga pages load later and always scroll
-      if (!imgCount) {
+      if (!imgCount && !hasVideo) {
         setTimeout(function () {
           if (current.chapterId !== chapterId) return;
           if (document.documentElement.scrollHeight - window.innerHeight <= 0) {
@@ -3388,6 +3653,60 @@ _READER_HTML = """<!DOCTYPE html>
       els["reader-title"].textContent = "Error";
       els["reader-content"].innerHTML = "<p class='muted'>Couldn't load chapter: " + e.message + "</p>";
     });
+  }
+
+  // An episode is stored as <video src="videos/<n>.mp4">: the file is in the
+  // library, so it plays with no connection to the site it came from. The
+  // player is pointed at that file, starts where watching stopped, counts the
+  // episode watched near its end and goes on to the next. Returns whether the
+  // chapter is an episode.
+  var VPOS = "lncrawl_reader_vpos";
+  function videoPositions() { try { return JSON.parse(localStorage.getItem(VPOS) || "{}"); } catch (e) { return {}; } }
+  function hydrateVideo(root, novel, chapterId, nextId) {
+    var video = root.querySelector("video[src]");
+    if (!video) return false;
+    var src = video.getAttribute("src") || "";
+    if (src.indexOf("videos/") !== 0 || !novel || !novel.id) return false;
+    video.style.cssText = "display:block;width:100%;max-height:85vh;background:#000";
+    video.setAttribute("playsinline", "");
+    var inLibrary = function (name) { return "/static/novels/" + encodeURIComponent(novel.id) + "/" + name + "?token=" + encodeURIComponent(token()); };
+    // its subtitles are files beside it
+    video.querySelectorAll("track[src]").forEach(function (track) {
+      var name = track.getAttribute("src") || "";
+      if (name.indexOf("videos/") === 0) track.src = inLibrary(name);
+    });
+    video.src = inLibrary(src);
+    var saved = 0, started = videoPositions()[chapterId] || 0;
+    video.addEventListener("loadedmetadata", function () {
+      // not from the very end: an episode finished before starts over
+      if (started > 5 && video.duration && started < video.duration - 30) video.currentTime = started;
+    });
+    video.addEventListener("timeupdate", function () {
+      if (current.chapterId !== chapterId) return;
+      var now = video.currentTime || 0;
+      if (Math.abs(now - saved) >= 5) {
+        saved = now;
+        var all = videoPositions(); all[chapterId] = Math.floor(now);
+        try { localStorage.setItem(VPOS, JSON.stringify(all)); } catch (e) {}
+        if (video.duration) saveScroll(novel.id, chapterId, Math.min(1, now / video.duration));
+      }
+      // the credits count as watched
+      if (video.duration && now >= video.duration - 30) saveScroll(novel.id, chapterId, 1);
+    });
+    video.addEventListener("ended", function () {
+      if (current.chapterId !== chapterId) return;
+      saveScroll(novel.id, chapterId, 1);
+      var all = videoPositions(); delete all[chapterId];
+      try { localStorage.setItem(VPOS, JSON.stringify(all)); } catch (e) {}
+      if (nextId) { current.autoplay = true; openChapter(nextId); }
+    });
+    video.addEventListener("error", function () {
+      var note = document.createElement("p"); note.className = "muted";
+      note.textContent = "This episode's video could not be played. If the library is on a drive, check it is plugged in; otherwise use Retry missing chapters on the series page to download it again.";
+      if (video.parentNode) video.parentNode.appendChild(note);
+    });
+    if (current.autoplay) { current.autoplay = false; video.play().catch(function () {}); }
+    return true;
   }
 
   // Manga images are stored as <img src="images/<id>.jpg">; fetch each through
@@ -3944,7 +4263,7 @@ _DAILY = {"Cache-Control": "public, max-age=86400"}
 
 @router.get("/reader", include_in_schema=False)
 async def reader_page(request: Request) -> Response:
-    return blob_response(request, text_blob(_READER_HTML, _HTML), _REVALIDATE)
+    return blob_response(request, text_blob(themed(_READER_HTML), _HTML), _REVALIDATE)
 
 
 @router.get("/reader/sw.js", include_in_schema=False)

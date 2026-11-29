@@ -1,0 +1,168 @@
+"""Browsing a site from inside the app, to pick what to download.
+
+Choose a site, search it, open a series to see what it is and every chapter or
+episode it has, then download all of it or only the ones ticked. Looking adds
+nothing to the library; a series is added when something of it is asked for.
+"""
+
+from typing import Any, Dict, List, Optional
+
+from bs4 import BeautifulSoup
+import sqlmodel as sq
+
+from ..context import ctx
+from ..core import Novel as CrawlerNovel
+from ..dao import Chapter, User
+
+KINDS = ("anime", "manga", "novels")
+RESULTS_MOST = 60
+
+
+def _kind(crawler: Any) -> str:
+    if getattr(crawler, "has_video", False):
+        return "anime"
+    return "manga" if getattr(crawler, "has_manga", False) else "novels"
+
+
+def sites() -> List[Dict[str, Any]]:
+    """The sites that can be searched, anime first, then manga, then novels."""
+    found: List[Dict[str, Any]] = []
+    for source in ctx.sources.list(can_search=True):
+        try:
+            crawler = ctx.sources.get_crawler(source.domain)
+        except Exception:
+            continue
+        found.append(
+            {
+                "domain": source.domain,
+                "url": source.url,
+                "kind": _kind(crawler),
+                "ranks": bool(getattr(crawler, "can_rank", False)),
+            }
+        )
+    found.sort(key=lambda site: (KINDS.index(site["kind"]), site["domain"]))
+    return found
+
+
+def _have(url: str) -> Optional[Dict[str, Any]]:
+    """A series already in the library: its id, and which chapters are downloaded."""
+    novel = ctx.novels.find_by_url(url)
+    if novel is None:
+        return None
+    with ctx.db.session() as sess:
+        done = sess.exec(
+            sq.select(Chapter.serial).where(
+                Chapter.novel_id == novel.id, sq.col(Chapter.is_done).is_(True)
+            )
+        ).all()
+    return {"id": novel.id, "downloaded": sorted(done)}
+
+
+def search(user_id: str, site: str, query: str) -> List[Dict[str, Any]]:
+    query = (query or "").strip()
+    if not query:
+        raise ValueError("Type something to search for")
+    domain = ctx.sources.get_domain(site if "://" in site else f"https://{site}/")
+    results = ctx.crawler.search_novel(user_id=user_id, query=query, domain=domain)
+    found: List[Dict[str, Any]] = []
+    for result in list(results)[:RESULTS_MOST]:
+        have = ctx.novels.find_by_url(result.url)
+        found.append(
+            {
+                "title": result.title,
+                "url": result.url,
+                "info": result.info or "",
+                "cover": str(result.get("cover") or ""),
+                "in_library": have is not None,
+            }
+        )
+    return found
+
+
+COVER_MOST = 4_000_000
+
+
+def cover(user_id: str, site: str, url: str) -> bytes:
+    """A cover picture, asked for the way the site's own pages ask for it.
+
+    Shown straight from the site, a cover often does not load: its host wants
+    to be asked from the site's pages.
+    """
+    if not url.lower().startswith(("http://", "https://")):
+        raise ValueError("That is not a picture's address")
+    home = site if "://" in site else f"https://{site}/"
+    with ctx.crawler.prepare_crawler(user_id, home) as crawler:
+        data = crawler._image_bytes(url)
+    if not data or len(data) > COVER_MOST or not _is_picture(data):
+        raise ValueError("No picture came")  # a page in its place showed as a broken picture
+    return data
+
+
+def _is_picture(data: bytes) -> bool:
+    return (
+        data[:3] == b"\xff\xd8\xff"
+        or data[:8] == b"\x89PNG\r\n\x1a\n"
+        or data[:6] in (b"GIF87a", b"GIF89a")
+        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+        or data[4:12] in (b"ftypavif", b"ftypavis")
+    )
+
+
+def get_many(user: User, urls: List[str]) -> Dict[str, Any]:
+    """Download every chapter or episode of each of these series: the usual way to take them."""
+    wanted = [url for url in dict.fromkeys(str(u).strip() for u in urls) if url.startswith("http")]
+    if not wanted:
+        raise ValueError("Select at least one series")
+    jobs = ctx.jobs.bulk_download(user, wanted)  # one download per site, each series in full
+    return {"series": len(wanted), "downloads": len(jobs)}
+
+
+def look(user_id: str, url: str) -> Dict[str, Any]:
+    """What a series is and everything it has, read from its site; nothing is added."""
+    url = (url or "").strip()
+    if not url.lower().startswith(("http://", "https://")):
+        raise ValueError("That is not a link (it starts with https://)")
+    with ctx.crawler.prepare_crawler(user_id, url) as crawler:
+        model = CrawlerNovel(url=url)
+        crawler.read_novel(model)
+        kind = _kind(crawler)
+    if not model.title:
+        raise ValueError("The site shows no series at that link")
+    synopsis = BeautifulSoup(model.synopsis or "", "html.parser").get_text(" ", strip=True)
+    return {
+        "url": url,
+        "title": model.title,
+        "kind": kind,
+        "cover": model.cover_url or "",
+        "synopsis": synopsis,
+        "status": model.get("novel_status") or model.get("status") or "",
+        "tags": list(model.tags or [])[:30],
+        "chapters": [
+            {"serial": index + 1, "title": chapter.title or f"Chapter {index + 1}"}
+            for index, chapter in enumerate(model.chapters or [])
+        ],
+        "have": _have(url),
+    }
+
+
+def get(user: User, url: str, serials: Optional[List[int]] = None) -> Dict[str, Any]:
+    """Add the series to the library and download all of it, or only these chapters."""
+    if serials is None:
+        ctx.jobs.bulk_download(user, [url])  # the engine made for whole series
+        return {"queued": "all"}
+    wanted = sorted({int(serial) for serial in serials})
+    if not wanted:
+        raise ValueError("Tick at least one to download")
+    novel = ctx.crawler.fetch_novel(user.id, url)  # its details and its list
+    with ctx.db.session() as sess:
+        rows = sess.exec(
+            sq.select(Chapter.id, Chapter.serial, Chapter.is_done).where(
+                Chapter.novel_id == novel.id, sq.col(Chapter.serial).in_(wanted)
+            )
+        ).all()
+    ids = [chapter_id for chapter_id, _, done in rows if not done]
+    if len(ids) == 1:
+        ctx.jobs.fetch_chapter(user, ids[0])
+    elif ids:
+        ctx.jobs.fetch_many_chapters(user, *ids)
+    return {"queued": len(ids), "already": len(rows) - len(ids), "novel_id": novel.id}

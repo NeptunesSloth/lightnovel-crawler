@@ -28,11 +28,13 @@ class MangaPillCrawler(LegacyCrawler):
         results = []
         for a in soup.select('a.mb-2[href^="/manga/"]'):
             facts = [div.get_text(strip=True) for div in a.parent.select("div.text-xs")]
+            picture = a.parent.parent.select_one("img[data-src]") if a.parent.parent else None
             results.append(
                 {
                     "title": a.get_text(" ", strip=True),
                     "url": self.absolute_url(a["href"]),
                     "info": " · ".join(facts[:3]),
+                    "cover": picture["data-src"] if picture else "",
                 }
             )
         return results
