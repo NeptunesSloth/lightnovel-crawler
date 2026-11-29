@@ -1780,7 +1780,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       box.innerHTML = "";
       var names = {};
       if (s.kinds) {
-        names = { pages: "manga pages and pictures", ebooks: "e-book copies", text: "chapter text", other: "covers and the rest" };
+        names = { videos: "anime episodes", pages: "manga pages and pictures", ebooks: "e-book copies", text: "chapter text", other: "covers and the rest" };
         var parts = Object.keys(names).filter(function (k) { return s.kinds[k]; }).map(function (k) {
           return (fmtSize(s.kinds[k]) || "0 MB") + " " + names[k];
         });

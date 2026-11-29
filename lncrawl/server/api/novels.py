@@ -214,7 +214,7 @@ _storage: Dict[str, Any] = {"measuring": False, "measured_at": None, "result": N
 
 
 # What each folder inside a novel's folder holds, for the space breakdown.
-_KINDS = {"images": "pages", "artifacts": "ebooks", "chapters": "text"}
+_KINDS = {"images": "pages", "artifacts": "ebooks", "chapters": "text", "videos": "videos"}
 
 
 def _measure_storage() -> None:

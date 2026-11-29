@@ -3401,6 +3401,7 @@ _READER_HTML = """<!DOCTYPE html>
       els["reader-pos"].textContent = "#" + (ch.serial || "");
       current.chapterId = chapterId;  // before the pages load: they stop if the chapter changes
       var imgCount = hydrateImages(els["reader-content"], chapterId);
+      var hasVideo = hydrateVideo(els["reader-content"], novel, chapterId, res.next_id);
       els["fit-btn"].classList.toggle("hidden", imgCount < 2);
       applyFit();
       savePos(novel.id, chapterId, ch.serial);
@@ -3419,7 +3420,7 @@ _READER_HTML = """<!DOCTYPE html>
       }
       // a short text chapter that fits on screen never scrolls, so count it
       // read in full; manga pages load later and always scroll
-      if (!imgCount) {
+      if (!imgCount && !hasVideo) {
         setTimeout(function () {
           if (current.chapterId !== chapterId) return;
           if (document.documentElement.scrollHeight - window.innerHeight <= 0) {
@@ -3437,6 +3438,54 @@ _READER_HTML = """<!DOCTYPE html>
       els["reader-title"].textContent = "Error";
       els["reader-content"].innerHTML = "<p class='muted'>Couldn't load chapter: " + e.message + "</p>";
     });
+  }
+
+  // An episode is stored as <video src="videos/<n>.mp4">: the file is in the
+  // library, so it plays with no connection to the site it came from. The
+  // player is pointed at that file, starts where watching stopped, counts the
+  // episode watched near its end and goes on to the next. Returns whether the
+  // chapter is an episode.
+  var VPOS = "lncrawl_reader_vpos";
+  function videoPositions() { try { return JSON.parse(localStorage.getItem(VPOS) || "{}"); } catch (e) { return {}; } }
+  function hydrateVideo(root, novel, chapterId, nextId) {
+    var video = root.querySelector("video[src]");
+    if (!video) return false;
+    var src = video.getAttribute("src") || "";
+    if (src.indexOf("videos/") !== 0 || !novel || !novel.id) return false;
+    video.style.cssText = "display:block;width:100%;max-height:85vh;background:#000";
+    video.setAttribute("playsinline", "");
+    video.src = "/static/novels/" + encodeURIComponent(novel.id) + "/" + src + "?token=" + encodeURIComponent(token());
+    var saved = 0, started = videoPositions()[chapterId] || 0;
+    video.addEventListener("loadedmetadata", function () {
+      // not from the very end: an episode finished before starts over
+      if (started > 5 && video.duration && started < video.duration - 30) video.currentTime = started;
+    });
+    video.addEventListener("timeupdate", function () {
+      if (current.chapterId !== chapterId) return;
+      var now = video.currentTime || 0;
+      if (Math.abs(now - saved) >= 5) {
+        saved = now;
+        var all = videoPositions(); all[chapterId] = Math.floor(now);
+        try { localStorage.setItem(VPOS, JSON.stringify(all)); } catch (e) {}
+        if (video.duration) saveScroll(novel.id, chapterId, Math.min(1, now / video.duration));
+      }
+      // the credits count as watched
+      if (video.duration && now >= video.duration - 30) saveScroll(novel.id, chapterId, 1);
+    });
+    video.addEventListener("ended", function () {
+      if (current.chapterId !== chapterId) return;
+      saveScroll(novel.id, chapterId, 1);
+      var all = videoPositions(); delete all[chapterId];
+      try { localStorage.setItem(VPOS, JSON.stringify(all)); } catch (e) {}
+      if (nextId) { current.autoplay = true; openChapter(nextId); }
+    });
+    video.addEventListener("error", function () {
+      var note = document.createElement("p"); note.className = "muted";
+      note.textContent = "This episode's video could not be played. If the library is on a drive, check it is plugged in; otherwise use Retry missing chapters on the series page to download it again.";
+      if (video.parentNode) video.parentNode.appendChild(note);
+    });
+    if (current.autoplay) { current.autoplay = false; video.play().catch(function () {}); }
+    return true;
   }
 
   // Manga images are stored as <img src="images/<id>.jpg">; fetch each through

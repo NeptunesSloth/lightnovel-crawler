@@ -9,8 +9,8 @@ from pydantic import HttpUrl
 import sqlmodel as sq
 
 from ..context import ctx
-from ..core import Chapter as CrawlerChapter, Crawler, Novel as CrawlerNovel, SearchResult
-from ..core.request_budget import request_budget
+from ..core import Chapter as CrawlerChapter, Crawler, Novel as CrawlerNovel, SearchResult, transfer
+from ..core.request_budget import request_budget, waiting_turn
 from ..dao import Chapter, ChapterImage, Novel
 from ..exceptions import AbortedException, EmptyChapterError, ServerErrors
 from ..utils import novel_status
@@ -20,6 +20,15 @@ from ..utils.time_utils import current_timestamp
 from ..utils.url_tools import extract_host
 
 logger = logging.getLogger(__name__)
+
+# An episode's video smaller than this is an error page or a cut download.
+VIDEO_LEAST = 200_000
+
+
+def video_file(novel_id: str, serial: int) -> str:
+    """Where an episode's video is kept, relative to the library."""
+    return f"novels/{novel_id}/videos/{serial:06}.mp4"
+
 
 # Time allowed for a novel's details page and its whole chapter list.
 NOVEL_DETAILS_SECONDS: float = 600
@@ -409,6 +418,10 @@ class CrawlerService:
                 try:
                     crawler.download_chapter(model)
                     crawler.format_chapter(model)
+                    # an episode: its video is saved to the library, and the
+                    # chapter is a player for that file (set after formatting,
+                    # which strips video tags from a chapter's text)
+                    self._save_video(crawler, chapter, model)
                     # Source plugins may override format_chapter, so enforce
                     # the same invariant at the persistence boundary too.
                     if not model.body or not has_chapter_content(model.body):
@@ -466,6 +479,43 @@ class CrawlerService:
 
             logger.debug(f"Downloaded chapter: {novel.title}] - Chapter {chapter.serial}")
             return chapter
+
+    def _save_video(self, crawler: Crawler, chapter: Chapter, model: CrawlerChapter) -> None:
+        """Download the video a source named for this episode; the chapter becomes its player.
+
+        The source's ``download_chapter`` leaves ``video`` on the chapter: the
+        file's address and the headers its host wants. Nothing is streamed
+        later: the Reader plays the file kept in the library.
+        """
+        video = model.pop("video", None) if "video" in model else None
+        if not isinstance(video, dict) or not video.get("url"):
+            if getattr(crawler, "has_video", False):
+                # an episode with no video found is not a chapter of a few words
+                raise EmptyChapterError(f"The site gave no video for this episode: {model.url}")
+            return
+        relative = video_file(chapter.novel_id, chapter.serial)
+        target = ctx.files.resolve(relative)
+        if not (target.is_file() and target.stat().st_size >= VIDEO_LEAST):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # The chapter's time limit is for a page of text; while a file of
+            # hundreds of megabytes arrives its clock stands still. A transfer
+            # that stops is caught by the read timeout instead.
+            with waiting_turn():
+                crawler.scraper.get_file(
+                    str(video["url"]),
+                    target,
+                    headers=dict(video.get("headers") or {}),
+                    signal=transfer.Beat(crawler.scraper.signal),
+                )
+            if not target.is_file() or target.stat().st_size < VIDEO_LEAST:
+                target.unlink(missing_ok=True)
+                raise EmptyChapterError(f"The episode's video did not download: {model.url}")
+            with open(target, "rb") as file:
+                if file.read(12)[4:8] != b"ftyp":
+                    target.unlink(missing_ok=True)
+                    raise EmptyChapterError(f"What came was not a video file: {model.url}")
+        name = target.name
+        model.body = f'<p><video controls preload="metadata" src="videos/{name}"></video></p>'
 
     def fetch_image(
         self,
