@@ -143,6 +143,28 @@ class UnfinishedNovelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             unfinished.start("everything")
 
+    def test_details_only_novels_ranked_high_on_their_site_can_be_kept(self) -> None:
+        with Session(self.engine) as sess:
+            for novel_id, rank in (("details", 40), ("listed", 900)):
+                novel = sess.get(Novel, novel_id)
+                novel.extra = {"rank": rank}
+                sess.add(novel)
+            sess.commit()
+        found = unfinished.find(keep_top=100)
+        # the one ranked 40th stays; the partly downloaded one is not looked at for rank
+        self.assertEqual(sorted(item["id"] for item in found["novels"]), ["listed", "partial"])
+        self.assertEqual(found["ranked_kept"], 1)
+        with Session(self.engine) as sess:
+            novel = sess.get(Novel, "listed")
+            novel.extra = {}
+            sess.add(novel)
+            sess.commit()
+        # with no place known it goes, unless those are to be kept too
+        self.assertIn("listed", [i["id"] for i in unfinished.find(keep_top=100)["novels"]])
+        kept = unfinished.find(keep_top=100, unranked=False)
+        self.assertEqual([item["id"] for item in kept["novels"]], ["partial"])
+        self.assertEqual(kept["ranked_kept"], 2)
+
     def wait(self) -> dict:
         for _ in range(200):
             if not unfinished.status()["running"]:

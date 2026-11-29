@@ -127,6 +127,37 @@ class NovelService:
             novels = sess.exec(sq.select(Novel).where(Novel.domain == domain)).all()
             return [novel.url for novel in novels if novel.url]
 
+    def gone_at_source(self) -> Dict[str, Dict[str, int]]:
+        """Novels most of whose chapters their site no longer hosts: {id: {not_here, total}}.
+
+        MangaDex keeps the page of a series it had to take down (a licensed
+        one), listing chapters that are only links to the publisher. Such a
+        series looks like a download that stopped; it is one that cannot go on.
+        Read off the chapters' own records, so no site is asked.
+        """
+        with ctx.db.session() as sess:
+            totals = {
+                novel_id: int(count or 0)
+                for novel_id, count in sess.exec(
+                    sq.select(Chapter.novel_id, sq.func.count()).group_by(Chapter.novel_id)
+                ).all()
+            }
+            away = sess.exec(
+                sq.select(Chapter.novel_id, sq.func.count())
+                .where(
+                    sq.col(Chapter.is_done).is_(False),
+                    sq.cast(Chapter.extra, sq.String).like('%"not_here"%'),
+                )
+                .group_by(Chapter.novel_id)
+            ).all()
+        found: Dict[str, Dict[str, int]] = {}
+        for novel_id, count in away:
+            total = int(totals.get(novel_id) or 0)
+            count = int(count or 0)
+            if total and count * 2 >= total:  # half or more of it is elsewhere
+                found[novel_id] = {"not_here": count, "total": total}
+        return found
+
     def downloaded_titles(self, exclude_domain: Optional[str] = None) -> Dict[str, int]:
         """Titles of novels with every listed chapter downloaded, and how many that is.
 

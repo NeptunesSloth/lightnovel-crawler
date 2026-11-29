@@ -249,7 +249,10 @@ def _convert(novel_id: str, include_fileonly: bool) -> None:
             # the whole library was asked for: pages downloaded from now on too
             ctx.config.app.pages_as_webp = True
             if not include_fileonly:
-                manga = [row for row in manga if row[2] != IMPORTED_HOST]
+                # nothing to download again from: added from a file, or no
+                # longer hosted by its site
+                gone = set(ctx.novels.gone_at_source()) if hasattr(ctx, "novels") else set()
+                manga = [row for row in manga if row[2] != IMPORTED_HOST and row[0] not in gone]
         books = getattr(ctx, "books", None)
         with _lock:
             _state["novels"] = len(manga)

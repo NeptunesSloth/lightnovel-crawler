@@ -469,6 +469,34 @@ class NovelRepairTests(unittest.TestCase):
         with self.ctx.db.session() as session:
             self.assertTrue(session.get(Chapter, "chapter-1").is_done)
 
+    def test_a_series_its_site_no_longer_hosts_is_told_from_a_download_that_stopped(self) -> None:
+        self.assertEqual(self.ctx.novels.gone_at_source(), {})
+        with self.ctx.db.session() as session:
+            for chapter_id in ("chapter-2", "chapter-3", "chapter-4"):
+                chapter = session.get(Chapter, chapter_id)
+                chapter.is_done = False
+                chapter.extra = {**chapter.extra, "not_here": {"upload": "x", "at": "https://p"}}
+                session.add(chapter)
+            session.commit()
+        gone = self.ctx.novels.gone_at_source()
+        self.assertEqual(gone["novel"]["not_here"], 3)
+        self.assertGreaterEqual(gone["novel"]["total"], 4)
+
+    def test_chapters_of_another_site_are_matched_by_number(self) -> None:
+        from types import SimpleNamespace
+
+        from lncrawl.services.scheduler.handlers import heal_novel
+
+        number = heal_novel.chapter_number
+        self.assertEqual(number("Chapter 12: The Duel"), "12")
+        self.assertEqual(number("Ch.012"), "12")
+        self.assertEqual(number("Episode 7.50"), "7.5")
+        self.assertIsNone(number("Oneshot"))
+        rows = [
+            SimpleNamespace(title=t) for t in ("Chapter 1", "Chapter 2: A", "Chapter 2: B", "End")
+        ]
+        self.assertEqual(list(heal_novel._by_number(rows)), ["1"])  # a number shared is left out
+
     def test_a_download_does_not_rest_for_chapters_the_site_only_gives_empty(self) -> None:
         from lncrawl.services.scheduler.handlers import export_source
 

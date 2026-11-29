@@ -608,7 +608,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <button id="webp-all" class="secondary">Convert every manga</button>
       <button id="webp-stop" class="secondary hidden">Stop</button>
     </div>
-    <label class="check" title="A manga added from a file has no site to download it from again if you change your mind."><input type="checkbox" id="webp-fileonly" /> <span>Also manga added from a file (they cannot be downloaded again)</span></label>
+    <label class="check" title="A manga added from a file has no site to download it from again if you change your mind."><input type="checkbox" id="webp-fileonly" /> <span>Also manga that cannot be downloaded again (added from a file, or no longer on their site)</span></label>
     <div id="webp-progress" class="hidden" style="margin-top:10px">
       <progress id="webp-bar" max="1" value="0" style="width:100%"></progress>
     </div>

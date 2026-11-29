@@ -2,5 +2,5 @@
 from lncrawl.templates.wordpress import WordpressMangaTemplate
 
 
-class ManhuaPlus(WordpressMangaTemplate):
-    base_url = "https://manhuaplus.online/"
+class ManhuaPlusCrawler(WordpressMangaTemplate):
+    base_url = ["https://manhuaplus.com/"]

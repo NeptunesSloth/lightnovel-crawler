@@ -155,6 +155,50 @@ class FillMissingTests(unittest.TestCase):
             self.assertEqual(sess.get(Chapter, "c3").extra["filled_from"], "https://b.com/x/3")
             self.assertEqual(len(sess.exec(select(Novel)).all()), 1)
 
+    def test_a_mangas_chapter_is_matched_by_number_and_its_pages_come_with_it(self) -> None:
+        folder = self.root / "library"
+        synced: List[str] = []
+        failing: List[str] = []
+
+        def format_chapter(model) -> None:
+            model.images = {"a" * 32: f"{model.url}/1.jpg", "b" * 32: f"{model.url}/2.jpg"}
+
+        def download_image(url: str, file) -> None:
+            if url in failing:
+                raise RuntimeError("403")
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"page")
+
+        with patch.object(heal_novel, "ctx", self.ctx):
+            other = None
+            with self.ctx.crawler.prepare_crawler("u", "x") as crawler:
+                other = crawler
+        other.read_novel = lambda model: setattr(
+            model,
+            "chapters",
+            [SimpleNamespace(title="Ch.003 - Elsewhere", url="https://b.com/x/3")],
+        )
+        other.format_chapter = format_chapter
+        other.download_image = download_image
+        self.ctx.novels.get = lambda novel_id: SimpleNamespace(
+            id="n", title="The Novel", domain="a.com", url="https://a.com/n", manga=True, extra={}
+        )
+        self.ctx.sources.list = lambda can_search, has_manga=None: [SimpleNamespace(domain="b.com")]
+        self.ctx.files.resolve = lambda name: folder / name
+        self.ctx.images = SimpleNamespace(sync=lambda chapter, images: synced.extend(images))
+
+        failing.append("https://b.com/x/3/2.jpg")  # a page that will not come: not taken
+        said = self.run_job()
+        self.assertEqual((said["healed"], self.done(), synced), (0, [1], []))
+        self.assertEqual(list((folder / "novels/n/images").glob("*.jpg")), [])
+
+        failing.clear()
+        said = self.run_job()
+        self.assertEqual(said["healed"], 1)
+        self.assertEqual(self.done(), [1, 3])
+        self.assertEqual(len(synced), 2)
+        self.assertEqual(len(list((folder / "novels/n/images").glob("*.jpg"))), 2)
+
     def test_it_says_what_could_not_be_found(self) -> None:
         self.ctx.crawler.search_novel = lambda user_id, query, domain, signal: []
         said = self.run_job()
