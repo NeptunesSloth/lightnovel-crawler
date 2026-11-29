@@ -451,6 +451,24 @@ class NovelRepairTests(unittest.TestCase):
             self.assertTrue(session.get(Chapter, "chapter-1").is_done)
             self.assertFalse(session.get(Chapter, "chapter-3").is_done)  # not here: not marked
 
+    def test_chapters_here_but_not_marked_are_marked_for_the_whole_library_at_once(self) -> None:
+        with self.ctx.db.session() as session:
+            first = session.get(Chapter, "chapter-1")  # its text is there
+            keep = first.is_done
+            first.is_done = False
+            session.add(first)
+            session.commit()
+        if not keep:
+            self.skipTest("the fixture's first chapter is not a downloaded one")
+        with self.ctx.db.session() as session:  # something of the novel is marked
+            other = session.get(Chapter, "chapter-3")
+            other.is_done = True
+            session.add(other)
+            session.commit()
+        self.assertGreaterEqual(self.ctx.chapters.mark_all_downloaded(), 1)
+        with self.ctx.db.session() as session:
+            self.assertTrue(session.get(Chapter, "chapter-1").is_done)
+
     def test_a_download_does_not_rest_for_chapters_the_site_only_gives_empty(self) -> None:
         from lncrawl.services.scheduler.handlers import export_source
 

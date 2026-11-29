@@ -134,6 +134,12 @@ def downloaded_counts() -> Dict[str, int]:
     details, or a download that never got going. The Reader marks those so
     their chapters can be fetched.
     """
+    # chapters whose text is here but not marked are marked in the background,
+    # so the next look at the library is right (not only after opening a novel)
+    try:
+        ctx.chapters.mark_all_downloaded_soon()
+    except Exception:
+        pass  # the counts are still given
     with ctx.db.session() as sess:
         rows = sess.exec(
             sq.select(Chapter.novel_id, sq.func.count())
