@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from .caching import blob_response, text_blob
+from .theme import DOWNLOADS_CSS, themed
 
 router = APIRouter()
 
@@ -427,5 +428,5 @@ _DOWNLOADS_HTML = r"""<!DOCTYPE html>
 @router.get("/downloads", include_in_schema=False)
 async def downloads_page(request: Request) -> Response:
     # Encoded and gzipped once; a revalidating browser gets a 304.
-    page = text_blob(_DOWNLOADS_HTML, "text/html; charset=utf-8")
+    page = text_blob(themed(_DOWNLOADS_HTML, DOWNLOADS_CSS), "text/html; charset=utf-8")
     return blob_response(request, page, {"Cache-Control": "no-cache"})

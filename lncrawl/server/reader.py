@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from .caching import blob_response, text_blob
+from .theme import themed
 
 router = APIRouter()
 
@@ -457,7 +458,8 @@ _READER_HTML = """<!DOCTYPE html>
     <div class="toolbar filters hidden" id="lib-filters">
       <select id="lib-kind" title="Media type">
         <option value="">All media</option>
-        <option value="novel">Novels</option>
+        <option value="novel">Light novels</option>
+        <option value="anime">Anime</option>
         <option value="comic">All comics</option>
         <option value="manga">Manga (Japanese)</option>
         <option value="manhwa">Manhwa (Korean)</option>
@@ -1167,8 +1169,9 @@ _READER_HTML = """<!DOCTYPE html>
   // What kind of comic a novel is. The library only records manga or not, so
   // the kind comes from its tags, then from its original language.
   function mediaType(n) {
-    if (!n.manga) return "novel";
     var tags = (n.tags || []).join(" ").toLowerCase();
+    // an anime's episodes are videos; its sources tag it so
+    if (!n.manga) return (" " + tags + " ").indexOf(" anime ") >= 0 ? "anime" : "novel";
     if (tags.indexOf("manhwa") >= 0) return "manhwa";
     if (tags.indexOf("manhua") >= 0) return "manhua";
     var lang = (n.language || "").toLowerCase().slice(0, 2);
@@ -1628,7 +1631,14 @@ _READER_HTML = """<!DOCTYPE html>
   function buildCard(n) {
     {
       var c = document.createElement("div");
-      c.className = "card libcard" + (unreachable(n) ? " away" : "");
+      // which of the five shelves it stands on: its colour, and a spine down the edge
+      var shelf = mediaType(n);
+      c.className = "card libcard shelf-" + shelf + (unreachable(n) ? " away" : "");
+      var spine = document.createElement("div"); spine.className = "spine"; spine.setAttribute("aria-hidden", "true");
+      var spineName = document.createElement("b");
+      var spinePlate = document.createElement("span");
+      spinePlate.textContent = { novel: "Light novel", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", anime: "Anime" }[shelf];
+      spineName.appendChild(spinePlate); spine.appendChild(spineName); c.appendChild(spine);
 
       var img = document.createElement("img"); img.className = "cover"; img.alt = "";
       if (n.cover_available) loadCover(img, n.id);
@@ -1644,7 +1654,6 @@ _READER_HTML = """<!DOCTYPE html>
         toggleFav(n.id);
         renderLibrary();
       });
-      if (n.manga) { var bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "Manga"; h.appendChild(bd); }
       if (hasNewChapters(n)) {
         var fb = document.createElement("span"); fb.className = "badge fresh";
         fb.textContent = "● new chapters"; fb.title = "Chapters were added since you last read it";
@@ -4048,7 +4057,7 @@ _DAILY = {"Cache-Control": "public, max-age=86400"}
 
 @router.get("/reader", include_in_schema=False)
 async def reader_page(request: Request) -> Response:
-    return blob_response(request, text_blob(_READER_HTML, _HTML), _REVALIDATE)
+    return blob_response(request, text_blob(themed(_READER_HTML), _HTML), _REVALIDATE)
 
 
 @router.get("/reader/sw.js", include_in_schema=False)
