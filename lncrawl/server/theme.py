@@ -1,186 +1,118 @@
-"""One look for the whole app: a printed manga page.
+"""One look for the whole app, after the apps people use for these things.
 
-The Reader, Tools and Downloads pages each carry their own styles; this is
-added after them, so the three share the same ink, paper, lettering and panel
-frames. What it draws is plain geometry (dots, rules, frames), made here: no
-picture or lettering of anyone's series.
+Looked at before drawing it: AniList, Webtoon and Kitsu. What they share is
+that the covers are the design: large and borderless, in rows under a plain
+bold heading, with a quiet title beneath and one accent colour. Nothing is
+drawn on the art. To that is added what this app is for, an offline library
+filled in bulk: what is on the drive, what is still coming, and where reading
+stopped.
 
-- Ink ground, paper text; frames are drawn in the text colour, so the Reader's
-  Light and Sepia choices turn the page into ink on paper.
-- Headings are set in a heavy condensed face, as on a cover. Only faces that
-  come with Windows, macOS and iOS: the app has to work with no connection.
-- A card is a panel: a ruled frame with a hard shadow, no blur.
-- Five shelves, each with its own colour and spine: light novels, manga,
-  manhwa, manhua and anime.
-- The action yellow is kept for the thing to press next.
+Added after each page's own styles, so the Reader, Tools and Downloads share
+the same ground, text and accent.
 """
 
 THEME_CSS = """
-  /* ===== the shared look: a printed manga page (see server/theme.py) ===== */
+  /* ===== the shared look (see server/theme.py) ===== */
   :root {
-    /* the Reader's names */
-    --bg: #0c0c0e; --bar: rgba(12, 12, 14, .9); --panel: #17171b; --raised: #232329;
-    --line: #3a3942; --text: #f4efe4; --dim: #b3aebb; --faint: #8b8794;
-    --lamp: #ffd23f; --lamp-ink: #14110a; --link: #9fd8ff;
-    --good: #6fe0a8; --warn: #ffc15e; --bad: #ff7d73; --shade: rgba(0, 0, 0, .6);
-    /* the Tools page's names for the same things */
-    --ink: #0c0c0e; --shelf: #121215; --paper: #f4efe4; --lamp-deep: #e6b800;
-    --leaf: #6fe0a8; --rose: #ff7ab6; --sky: #9fd8ff;
-    /* shared */
-    --display: "Bahnschrift", "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", Impact, sans-serif;
-    --serif: var(--display);
-    --frame: var(--text, #f4efe4);
-    --drop: rgba(0, 0, 0, .55);
-    --s-novel: #e9c46a; --s-manga: #f4efe4; --s-manhwa: #4fd1c5; --s-manhua: #e5484d; --s-anime: #ff7ab6;
-    --dots: radial-gradient(circle, currentColor 1.1px, transparent 1.4px);
+    --bg: #101114; --bar: rgba(16, 17, 20, .92); --panel: #17191e; --raised: #1f2228;
+    --line: #262930; --text: #e9eaee; --dim: #a9adb8; --faint: #8a8e99;
+    --lamp: #f2b84b; --lamp-ink: #191204; --link: #9cc8ff;
+    --ink: #101114; --shelf: #14161a; --paper: #e9eaee; --lamp-deep: #d99a26;
+    --serif: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   }
-  body.t-light, body.t-sepia { --drop: rgba(40, 30, 20, .28); --lamp: #ffd23f; --lamp-ink: #14110a; }
+  h1, h2, .brand, #novel-title, .libcard h3 { font-family: var(--serif); font-weight: 700; letter-spacing: 0; }
 
-  /* lettering */
-  h1, h2, .brand, .shelf-title, #novel-title, #reader-title, .libcard h3, .pick-head h3 {
-    font-family: var(--display); font-weight: 700; font-stretch: condensed; letter-spacing: .012em;
+  /* ----- the Reader's library home ----- */
+  #lib-home { margin-bottom: 8px; }
+  .home-hero {
+    border-radius: 14px; overflow: hidden; display: grid; grid-template-columns: 1.55fr 1fr;
+    min-height: 300px; background: var(--panel);
   }
-  .pane > h2, .pane > details > summary.title, .wrap > h1 {
-    font-size: 34px; line-height: 1.1; position: relative; padding-bottom: 12px; margin-bottom: 14px;
+  .home-now {
+    position: relative; padding: 30px 32px; display: flex; gap: 26px; align-items: flex-end; overflow: hidden;
+    background: linear-gradient(115deg, #3a2a3f, #2a2230 60%, var(--panel));
   }
-  /* a strip of dot shading under a page's title, as under a chapter heading */
-  .pane > h2::after, .wrap > h1::after {
-    content: ""; position: absolute; left: 0; bottom: 0; width: 132px; height: 7px;
-    color: var(--frame); background: var(--dots) 0 0 / 7px 7px; opacity: .8;
-  }
-  .libcard h3 { font-size: 20px; line-height: 1.2; }
+  .home-now .wash { position: absolute; inset: -40px; background-size: cover; background-position: center; filter: blur(36px) brightness(.5); opacity: .9; }
+  .home-now > * { position: relative; }
+  .home-now img.big { width: 164px; flex: none; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; box-shadow: 0 14px 34px -12px rgba(0,0,0,.9); background: var(--raised); }
+  .home-now .kicker { font-size: 13.5px; color: rgba(255,255,255,.78); font-weight: 600; }
+  .home-now h2 { font-size: 34px; line-height: 1.12; margin: 6px 0 8px; color: #fff; }
+  .home-now .where { color: rgba(255,255,255,.82); margin-bottom: 14px; }
+  .home-now .meter { height: 5px; background: rgba(255,255,255,.2); border-radius: 3px; max-width: 360px; margin-bottom: 18px; }
+  .home-now .meter i { display: block; height: 100%; background: var(--lamp); border-radius: 3px; }
+  .home-now button { margin: 0 10px 0 0; padding: 11px 20px; border-radius: 8px; font-weight: 700; }
+  .home-now button.ghost { background: rgba(255,255,255,.14); color: #fff; font-weight: 600; }
+  .home-next { padding: 20px 22px; min-width: 0; }
+  .home-next h3 { margin: 0 0 10px; font-size: 14px; color: var(--dim); font-weight: 600; }
+  .home-mini { display: flex; gap: 14px; align-items: center; padding: 8px; border-radius: 10px; cursor: pointer; }
+  .home-mini:hover { background: var(--raised); }
+  .home-mini img { width: 44px; flex: none; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 5px; background: var(--raised); }
+  .home-mini .t { min-width: 0; flex: 1; }
+  .home-mini b { display: block; font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home-mini small { color: var(--faint); font-size: 12.5px; }
+  .home-mini .pm { width: 64px; flex: none; height: 4px; background: var(--line); border-radius: 2px; }
+  .home-mini .pm i { display: block; height: 100%; background: var(--lamp); border-radius: 2px; }
+  /* what is on the drive, and what is still coming */
+  .home-disk { display: flex; gap: 26px; align-items: center; flex-wrap: wrap; margin-top: 14px; padding: 14px 20px; background: var(--panel); border-radius: 12px; }
+  .home-disk .fact b { display: block; font-size: 19px; font-weight: 700; }
+  .home-disk .fact small { color: var(--faint); font-size: 12.5px; }
+  .home-disk .jobs { flex: 1; min-width: 260px; display: grid; gap: 8px; border-left: 1px solid var(--line); padding-left: 26px; }
+  .home-job { display: grid; grid-template-columns: minmax(0, 1.3fr) 2fr auto; gap: 14px; align-items: center; font-size: 13.5px; }
+  .home-job span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home-job .m { height: 5px; background: var(--line); border-radius: 3px; }
+  .home-job .m i { display: block; height: 100%; background: var(--good, #7fd1a5); border-radius: 3px; }
+  .home-job small { color: var(--faint); }
+  .home-disk a { color: var(--lamp); font-weight: 600; font-size: 13.5px; text-decoration: none; }
+  /* the five kinds, with how many of each */
+  .home-kinds { display: flex; gap: 4px; flex-wrap: wrap; padding-top: 18px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  .home-kinds button { margin: 0; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 10px 14px 12px; color: var(--dim); font-weight: 600; font-size: 15px; }
+  .home-kinds button span { color: var(--faint); font-weight: 500; margin-left: 6px; font-size: 13px; }
+  .home-kinds button:hover { color: var(--text); filter: none; }
+  .home-kinds button[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--lamp); }
+  .home-row { padding-top: 20px; }
+  .home-row h2 { font-size: 20px; margin: 0 0 12px; display: flex; align-items: baseline; gap: 10px; }
+  .home-row h2 .n { font-size: 13px; font-weight: 500; color: var(--faint); }
+  .home-row h2 a { margin-left: auto; font-size: 13.5px; font-weight: 600; color: var(--lamp); cursor: pointer; }
+  .home-strip { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 10px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+  .home-item { flex: 0 0 168px; width: 168px; cursor: pointer; scroll-snap-align: start; }
+  .home-item .art { position: relative; }
+  .home-item img, .home-mini img, .home-now img.big, #view-novel #novel-cover { border: 0; outline: 0; }
+  .home-item img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; display: block; border-radius: 7px; background: linear-gradient(160deg, var(--raised), var(--panel)); box-shadow: 0 8px 22px -10px rgba(0,0,0,.8); transition: transform .15s ease; }
+  .home-item:hover img { transform: translateY(-3px); }
+  .home-item em { position: absolute; left: 8px; top: 8px; background: var(--lamp); color: var(--lamp-ink); font-style: normal; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+  .home-item .bar { height: 3px; background: var(--line); border-radius: 2px; margin-top: 7px; }
+  .home-item .bar i { display: block; height: 100%; background: var(--lamp); border-radius: 2px; }
+  .home-item b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 9px; font-weight: 600; font-size: 14.5px; line-height: 1.3; }
+  .home-item small { display: block; color: var(--faint); font-size: 12.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home-item small.part { color: var(--warn, #f0b46a); }
+  /* with the home showing, the rows are the library: the full list comes with a kind, a search or a filter */
+  #view-library.at-home #lib-list, #view-library.at-home #lib-status, #view-library.at-home #lib-cats,
+  #view-library #lib-continue-wrap { display: none; }
+  #view-library.at-home .toolbar:not(.filters) { margin-top: 4px; }
 
-  /* panels: a ruled frame and a hard shadow */
-  .card, .pick-hero, .pick-basket, .where, .notice, button.pick-card {
-    border: 2px solid var(--frame); border-radius: 3px; box-shadow: 5px 5px 0 var(--drop);
+  /* ----- a series' page: a banner, the cover over its edge, one thing to press ----- */
+  #novel-banner { height: 240px; margin: -8px 0 0; border-radius: 14px; overflow: hidden; position: relative; background: linear-gradient(120deg, #3a2a3f, #2a2230 60%, var(--panel)); }
+  #novel-banner i { position: absolute; inset: -40px; background-size: cover; background-position: center 30%; filter: blur(30px) brightness(.55); }
+  #view-novel #novel-cover { float: left; width: 200px; height: auto; aspect-ratio: 2 / 3; object-fit: cover; margin: -110px 28px 14px 24px; position: relative; border-radius: 8px; border: 0; box-shadow: 0 14px 34px -12px rgba(0,0,0,.9); }
+  #view-novel #novel-title { font-size: 32px; line-height: 1.15; margin: 18px 0 6px; }
+  #view-novel #continue-btn { background: var(--lamp); color: var(--lamp-ink); font-weight: 700; padding: 11px 20px; border-radius: 8px; }
+  @media (max-width: 720px) {
+    .home-hero { grid-template-columns: 1fr; } .home-now { padding: 20px; gap: 16px; } .home-now img.big { width: 104px; } .home-now h2 { font-size: 24px; }
+    .home-item { flex-basis: 128px; width: 128px; }
+    .home-kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .home-kinds button { flex: none; padding: 10px 10px 12px; }
+    #novel-banner { height: 150px; } #view-novel #novel-cover { width: 120px; margin: -70px 16px 10px 8px; } #view-novel #novel-title { font-size: 24px; }
   }
-  .card { background: var(--panel); margin-bottom: 16px; }
-  #lib-list:not(.grid) .card.libcard { transition: transform .1s, box-shadow .1s; }
-  #lib-list:not(.grid) .card.libcard:hover { transform: translate(-2px, -2px); box-shadow: 7px 7px 0 var(--drop); }
-  .libcard .cover, #novel-cover, .pick-art, .pick-head .pick-art {
-    border-radius: 2px; border: 2px solid var(--frame);
-  }
-  button.pick-card .pick-art { border: 0; border-bottom: 2px solid var(--frame); }
-
-  /* buttons: square, with the same hard shadow on the one to press */
-  button, a.back, select, input[type=text], input[type=number], input[type=password], textarea {
-    border-radius: 3px;
-  }
-  button.primary, .pane button:not(.secondary):not(.go):not(.pick-card):not(.browse),
-  .pick-go button:not(.secondary), .pick-basket button:not(.secondary) {
-    background: var(--lamp); color: var(--lamp-ink, #14110a); font-weight: 700;
-    border: 2px solid var(--lamp-ink, #14110a); box-shadow: 3px 3px 0 var(--frame);
-  }
-  button.primary:active, .pane button:not(.secondary):not(.go):not(.pick-card):active {
-    transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--frame);
-  }
-  .badge, .chip, .pick-chips span, .pick-kinds button { border-radius: 2px; }
-  :focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
-
-  /* the menu and the top bar are the page's margin: ruled off, not boxed */
-  .menu { border-right: 2px solid var(--frame); }
-  .topbar { border-bottom: 2px solid var(--frame); }
-  .menu button.go[aria-current="page"] { border-left: 4px solid var(--lamp); border-radius: 0; }
-
-  /* ----- the five shelves ----- */
-  /* each has its colour and a pattern of its own:
-     light novel: the edges of pages; manga: dot shading, black on paper;
-     manhwa: one long strip, panel after panel; manhua: a seal;
-     anime: the holes down the edges of a film */
-  .shelf-novel { --shelf-c: var(--s-novel);
-    --motif: repeating-linear-gradient(0deg, rgba(20,17,10,.3) 0 1px, transparent 1px 5px); --motif-size: auto; }
-  .shelf-manga { --shelf-c: var(--s-manga);
-    --motif: radial-gradient(circle, #14110a 1.1px, transparent 1.4px); --motif-size: 6px 6px; }
-  .shelf-manhwa { --shelf-c: var(--s-manhwa);
-    --motif: repeating-linear-gradient(180deg, transparent 0 26px, rgba(20,17,10,.55) 26px 29px); --motif-size: auto; }
-  .shelf-manhua { --shelf-c: var(--s-manhua); --motif: none; --motif-size: auto; }
-  .shelf-anime { --shelf-c: var(--s-anime);
-    --motif: radial-gradient(circle at 4px 6px, #14110a 2.2px, transparent 2.6px),
-             radial-gradient(circle at 24px 6px, #14110a 2.2px, transparent 2.6px);
-    --motif-size: 30px 12px;
-    /* along a band: the holes run down both of its edges */
-    --band: radial-gradient(circle at 6px 4px, #14110a 2px, transparent 2.4px),
-            radial-gradient(circle at 6px calc(100% - 4px), #14110a 2px, transparent 2.4px);
-    --band-size: 12px 100%; }
-  .shelf-manhwa { --band: repeating-linear-gradient(90deg, transparent 0 30px, rgba(20,17,10,.55) 30px 33px); }
-  .spine { position: absolute; display: flex; overflow: hidden; color: #14110a; pointer-events: none; }
-  .spine b {
-    font-family: var(--display); font-stretch: condensed; font-size: 12.5px; letter-spacing: .08em;
-    white-space: nowrap; background-color: var(--shelf-c); position: relative;
-  }
-  .shelf-manhua .spine { color: #fff3e6; }
-  .shelf-manhua .spine::after {
-    content: ""; position: absolute; aspect-ratio: 1; border: 2px solid currentColor;
-    box-shadow: inset 0 0 0 2px var(--shelf-c), inset 0 0 0 4px currentColor;
-  }
-
-  /* in a list: a spine down the card's edge, as on a shelf of volumes */
-  #lib-list:not(.grid) .card.libcard[class*="shelf-"] { padding-left: 46px; }
-  #lib-list:not(.grid) .spine {
-    left: 0; top: 0; bottom: 0; width: 30px; align-items: center; justify-content: center;
-    background-color: var(--shelf-c); background-image: var(--motif); background-size: var(--motif-size);
-    border-right: 2px solid var(--frame);
-  }
-  #lib-list:not(.grid) .spine b { writing-mode: vertical-rl; transform: rotate(180deg); padding: 6px 1px; }
-  #lib-list:not(.grid) .shelf-manhua .spine::after { left: 6px; right: 6px; bottom: 7px; }
-
-  /* as covers: the frame is the cover's, and the shelf is a band across its
-     foot, like the paper band round a book */
-  #lib-list.grid .libcard { box-shadow: none; }
-  #lib-list.grid .card.libcard:hover { transform: none; box-shadow: none; }
-  #lib-list.grid .libcard .cover { border-radius: 2px; border: 2px solid var(--frame); box-shadow: 5px 5px 0 var(--drop); }
-  #lib-list.grid .libcard:hover .cover { transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--drop); }
-  #lib-list.grid .spine { left: 0; right: 0; top: 0; aspect-ratio: 2 / 3; align-items: flex-end; }
-  #lib-list.grid .libcard:hover .spine { transform: translate(-2px, -2px); transition: transform .18s ease; }
-  #lib-list.grid .spine b {
-    flex: 1; text-align: center; padding: 4px 0 3px; margin: 0 2px 2px;
-    background-image: var(--band, var(--motif)); background-size: var(--band-size, var(--motif-size));
-    border-top: 2px solid #14110a;
-  }
-  /* the name on a plate of the shelf's colour, clear of the pattern */
-  .spine b span { background: var(--shelf-c); padding: 1px 7px; }
-  #lib-list:not(.grid) .spine b span { padding: 7px 1px; }
-  #lib-list.grid .shelf-manhua .spine::after { left: 9px; bottom: 7px; height: 13px; }
-  .shelf-key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--shelf-c); border: 1px solid var(--frame); }
-
-  /* Browse and pick uses the shelves' colours */
-  .pick { --kind: var(--s-anime); }
-  .pick[data-kind="manga"] { --kind: var(--s-manga); }
-  .pick[data-kind="novels"] { --kind: var(--s-novel); }
-  .pick-kinds button, .pick-chips span, #pick-list.tiles label { border-radius: 2px; }
-  .pick-art .initial { font-family: var(--display); }
-  .pick-art { background-image: var(--dots); background-size: 8px 8px; color: var(--line); }
-  .pick-art .initial { color: var(--kind); opacity: .9; }
-
-  @media (prefers-reduced-motion: reduce) { .card.libcard, button { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .home-item img { transition: none; } }
 """
 
-# The Downloads page names no colours of its own to restyle by: its few parts are restyled here.
 DOWNLOADS_CSS = """
-  body { background: var(--bg); color: var(--text); font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
-  .sub, .bar-top label { color: var(--dim); }
-  a.back { background: var(--raised); color: var(--text); border: 2px solid var(--frame); box-shadow: 3px 3px 0 var(--drop); }
-  a.back:hover { background: var(--line); }
-  .card { background: var(--panel); }
-  .chip { background: var(--raised); color: var(--link); border: 1px solid var(--frame); }
-  .chip.ok { background: transparent; color: var(--good); border-color: var(--good); }
-  .chip.bad { background: transparent; color: var(--bad); border-color: var(--bad); }
-  .chip.wait { background: transparent; color: var(--warn); border-color: var(--warn); }
-  .chip.paused, .chip.queued { background: var(--raised); color: var(--dim); }
-  /* progress is a bar of ink filling a ruled box */
-  .progress { height: 10px; background: var(--raised); border: 1px solid var(--frame); border-radius: 0; }
-  .progress > div, .progress .fill { background: var(--lamp); border-radius: 0; }
+  body { background: var(--bg); color: var(--text); }
+  .card { background: var(--panel); border-color: var(--line); }
+  .progress > div, .progress .fill { background: var(--lamp); }
 """
-
-
-# The look above was tried and turned down. It is kept for reference and is not
-# applied: each page shows with its own styles, as before.
-APPLIED = False
 
 
 def themed(page: str, extra: str = "") -> str:
-    """``page`` as it is; with the shared look added after its own styles when applied."""
-    if not APPLIED:
-        # the shelf marker on a library card belongs to that look: without it, not shown
-        return page.replace("</style>", "  .spine { display: none; }\n</style>", 1)
+    """``page`` with the shared look added after its own styles."""
     return page.replace("</style>", THEME_CSS + extra + "</style>", 1)

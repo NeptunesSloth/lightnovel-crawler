@@ -404,6 +404,7 @@ _READER_HTML = """<!DOCTYPE html>
   </div>
 
   <div id="view-library">
+    <div id="lib-home"></div>
     <div id="lib-continue-wrap" class="hidden">
       <div class="shelf-title">⏵ Continue reading
         <a id="lib-continue-all" class="see-all" title="Show everything you are reading, last read first"></a></div>
@@ -570,6 +571,7 @@ _READER_HTML = """<!DOCTYPE html>
       <div class="shelf-title">🔖 Bookmarks <span class="muted" id="lib-bmks-count"></span></div>
       <div id="lib-bmks-list"></div>
     </div>
+    <div id="lib-rows"></div>
     <p class="muted" id="lib-status">Loading your library…</p>
     <span id="lib-web-row" class="hidden">
       <button id="lib-web-btn" title="Look for this on the sources the app can download from"></button>
@@ -587,6 +589,7 @@ _READER_HTML = """<!DOCTYPE html>
   </div>
 
   <div id="view-novel" class="hidden">
+    <div id="novel-banner" aria-hidden="true"><i></i></div>
     <img id="novel-cover" class="hidden" alt="" />
     <h2 id="novel-title"></h2>
     <p class="meta muted" id="novel-meta"></p>
@@ -1469,6 +1472,206 @@ _READER_HTML = """<!DOCTYPE html>
   function renderLibrary() {
     posMemo = loadPos();
     try { renderLibraryNow(); } finally { posMemo = null; }
+    try { renderHome(); } catch (e) { /* the list below still works */ }
+  }
+
+  // ---- Library home: where reading stopped, what is on the drive, and rows of covers ----
+  // Laid out after AniList, Webtoon and Kitsu: covers in rows under plain headings.
+  // With a kind chosen, a search or a filter, the full list shows instead.
+  var KIND_NAMES = { anime: "Anime", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novels" };
+  var KIND_ONE = { anime: "Anime", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novel" };
+  var homeDisk = { storage: null, jobs: null, at: 0 };
+  var HOME = "lncrawl_reader_home";  // "all": open on the full list instead of the home rows
+  function homeFiltered() {
+    if (lib.everyOne === undefined) { try { lib.everyOne = localStorage.getItem(HOME) === "all"; } catch (e) { lib.everyOne = false; } }
+    var v = function (id) { var e = document.getElementById(id); return e ? (e.type === "checkbox" ? e.checked : e.value) : ""; };
+    return !!(els["search"].value.trim() || v("lib-kind") || v("lib-dl") || v("lib-tag") || v("lib-shelf") ||
+      v("lib-favonly") || v("lib-noch") || lib.cat || lib.manage || lib.everyOne);
+  }
+  function homeUnit(n) { return mediaType(n) === "anime" ? "episodes" : "chapters"; }
+  function homeLine(n) {
+    var total = n.chapter_count || 0, got = (lib.got && lib.got[n.id]) || 0;
+    if (lib.got && got && got < total) return { text: KIND_ONE[mediaType(n)] + " · " + got + " of " + total + " on disk", part: true };
+    return { text: KIND_ONE[mediaType(n)] + " · " + total + " " + homeUnit(n), part: false };
+  }
+  function homeItem(n, tag, pct) {
+    var a = document.createElement("div"); a.className = "home-item"; a.title = n.title || "";
+    var art = document.createElement("div"); art.className = "art";
+    var img = document.createElement("img"); img.alt = ""; img.loading = "lazy";
+    if (n.cover_available) loadCover(img, n.id);
+    art.appendChild(img);
+    if (tag) { var em = document.createElement("em"); em.textContent = tag; art.appendChild(em); }
+    a.appendChild(art);
+    if (pct) { var bar = document.createElement("div"); bar.className = "bar"; var i = document.createElement("i"); i.style.width = pct + "%"; bar.appendChild(i); a.appendChild(bar); }
+    var b = document.createElement("b"); b.textContent = n.title || "Untitled"; a.appendChild(b);
+    var line = homeLine(n), sm = document.createElement("small"); sm.textContent = line.text; if (line.part) sm.className = "part"; a.appendChild(sm);
+    a.addEventListener("click", function () { openNovel(n); });
+    return a;
+  }
+  function homeRow(box, title, items, count, kind) {
+    if (!items.length) return;
+    var sec = document.createElement("section"); sec.className = "home-row";
+    var h = document.createElement("h2"); h.textContent = title;
+    if (count) { var c = document.createElement("span"); c.className = "n"; c.textContent = count.toLocaleString(); h.appendChild(c); }
+    if (kind) { var all = document.createElement("a"); all.textContent = "See all"; all.addEventListener("click", function () { homeKind(kind); }); h.appendChild(all); }
+    sec.appendChild(h);
+    var strip = document.createElement("div"); strip.className = "home-strip";
+    items.forEach(function (it) { strip.appendChild(it); });
+    sec.appendChild(strip); box.appendChild(sec);
+  }
+  function homeKind(kind) {
+    // "all" is every series as one list; "home" the rows
+    lib.everyOne = kind === "all";
+    try { localStorage.setItem(HOME, lib.everyOne ? "all" : "home"); } catch (e) {}
+    els["lib-kind"].value = kind === "partial" || kind === "all" || kind === "home" ? "" : kind;
+    els["lib-dl"].value = kind === "partial" ? "partial" : "";
+    renderLibrary();
+    window.scrollTo(0, 0);
+  }
+  function homeReading(all) {
+    var byId = {}; all.forEach(function (n) { byId[n.id] = n; });
+    var out = [], posMap = loadPos();
+    Object.keys(posMap).forEach(function (id) {
+      var n = byId[id], pe = posOf(id);
+      if (n && pe && progressOf(n) !== "finished") out.push({ n: n, pe: pe });
+    });
+    out.sort(function (a, b) { return (b.pe.ts || 0) - (a.pe.ts || 0); });
+    return out;
+  }
+  function homeDiskLoad() {
+    if (Date.now() - homeDisk.at < 20000) return;
+    homeDisk.at = Date.now();
+    api("/novels/storage").then(function (s) { homeDisk.storage = s; renderHomeDisk(); }).catch(function () {});
+    api("/jobs/downloads").then(function (j) { homeDisk.jobs = j || []; renderHomeDisk(); }).catch(function () {});
+  }
+  function fmtGB(bytes) { return bytes >= 1e12 ? (bytes / 1e12).toFixed(1) + " TB" : Math.round(bytes / 1e9).toLocaleString() + " GB"; }
+  function renderHomeDisk() {
+    var box = document.getElementById("home-disk");
+    if (!box) return;
+    var all = (lib.everything || lib.all || []);
+    var ready = 0, partial = 0;
+    if (lib.got) all.forEach(function (n) { var st = downloadState(n); if (st === "complete") ready++; else if (st === "partial") partial++; });
+    box.innerHTML = "";
+    var fact = function (big, small) { var f = document.createElement("div"); f.className = "fact"; var b = document.createElement("b"); b.textContent = big; var s = document.createElement("small"); s.textContent = small; f.appendChild(b); f.appendChild(s); box.appendChild(f); };
+    fact(ready.toLocaleString(), "ready to use offline");
+    fact(partial.toLocaleString(), "not fully downloaded");
+    var st = homeDisk.storage;
+    if (st && st.total) fact(fmtGB(st.total), "in the library" + (st.free != null ? " · " + fmtGB(st.free) + " free" : ""));
+    else if (st && st.free != null) fact(fmtGB(st.free), "free on the library's drive");
+    var running = (homeDisk.jobs || []).filter(function (j) { return /RUNNING|PENDING/.test(j.status || ""); }).slice(0, 2);
+    if (running.length) {
+      var jobs = document.createElement("div"); jobs.className = "jobs";
+      running.forEach(function (j) {
+        var row = document.createElement("div"); row.className = "home-job";
+        var t = document.createElement("span"); t.textContent = j.title || "Download";
+        var m = document.createElement("div"); m.className = "m"; var i = document.createElement("i");
+        i.style.width = (j.total ? Math.min(100, Math.round(100 * j.done / j.total)) : 0) + "%"; m.appendChild(i);
+        var c = document.createElement("small"); c.textContent = j.total ? (j.done || 0).toLocaleString() + " of " + j.total.toLocaleString() : "starting";
+        row.appendChild(t); row.appendChild(m); row.appendChild(c); jobs.appendChild(row);
+      });
+      box.appendChild(jobs);
+    }
+    var go = document.createElement("a"); go.href = "/downloads"; go.target = "_blank"; go.textContent = "Downloads";
+    box.appendChild(go);
+  }
+  function renderHome() {
+    var box = document.getElementById("lib-home");
+    var view = els["view-library"];
+    var all = (lib.everything || lib.all || []).filter(function (n) { return !(hideNSFW() && isNSFW(n)); });
+    var home = !homeFiltered() && all.length > 0;
+    view.classList.toggle("at-home", home);
+    box.innerHTML = "";
+
+    // the five kinds, with how many of each: always shown, so a kind is one click away
+    var counts = { anime: 0, manga: 0, manhwa: 0, manhua: 0, novel: 0 };
+    all.forEach(function (n) { counts[mediaType(n)] = (counts[mediaType(n)] || 0) + 1; });
+    var partials = lib.got ? all.filter(function (n) { return downloadState(n) === "partial"; }).length : 0;
+    var chosen = els["lib-dl"].value === "partial" ? "partial" : (els["lib-kind"].value || (lib.everyOne ? "all" : (homeFiltered() ? "" : "home")));
+    var tabs = document.createElement("div"); tabs.className = "home-kinds"; tabs.setAttribute("role", "group"); tabs.setAttribute("aria-label", "What to show");
+    var tab = function (key, name, n) {
+      var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-k", key);
+      b.setAttribute("aria-pressed", chosen === key ? "true" : "false");
+      b.appendChild(document.createTextNode(name));
+      if (n) { var c = document.createElement("span"); c.textContent = n.toLocaleString(); b.appendChild(c); }
+      b.addEventListener("click", function () { homeKind(key); });
+      tabs.appendChild(b);
+    };
+
+    if (home) {
+      var reading = homeReading(all);
+      if (reading.length) {
+        var hero = document.createElement("div"); hero.className = "home-hero";
+        var r0 = reading[0], n0 = r0.n;
+        var now = document.createElement("div"); now.className = "home-now";
+        var wash = document.createElement("div"); wash.className = "wash"; now.appendChild(wash);
+        var big = document.createElement("img"); big.className = "big"; big.alt = "";
+        big.onload = function () { wash.style.backgroundImage = "url(" + JSON.stringify(big.src) + ")"; };
+        if (n0.cover_available) loadCover(big, n0.id);
+        now.appendChild(big);
+        var txt = document.createElement("div");
+        var kick = document.createElement("div"); kick.className = "kicker"; kick.textContent = "Pick up where you left off";
+        var h = document.createElement("h2"); h.textContent = n0.title || "Untitled";
+        var unit = mediaType(n0) === "anime" ? "Episode " : "Chapter ";
+        var where = document.createElement("div"); where.className = "where";
+        where.textContent = KIND_ONE[mediaType(n0)] + (r0.pe.serial ? " · " + unit + r0.pe.serial + (n0.chapter_count ? " of " + n0.chapter_count : "") : "") + (r0.pe.ts ? " · " + timeAgo(r0.pe.ts) : "");
+        txt.appendChild(kick); txt.appendChild(h); txt.appendChild(where);
+        if (r0.pe.serial && n0.chapter_count) {
+          var meter = document.createElement("div"); meter.className = "meter"; var mi = document.createElement("i");
+          mi.style.width = Math.min(100, Math.round(100 * r0.pe.serial / n0.chapter_count)) + "%"; meter.appendChild(mi); txt.appendChild(meter);
+        }
+        var resume = document.createElement("button"); resume.className = "primary";
+        resume.textContent = "Resume " + unit.toLowerCase() + (r0.pe.serial || "");
+        resume.addEventListener("click", function () { current = { novel: n0, chapters: [], offset: 0 }; openChapter(r0.pe.id); });
+        var open = document.createElement("button"); open.className = "ghost"; open.textContent = mediaType(n0) === "anime" ? "Episodes" : "Chapters";
+        open.addEventListener("click", function () { openNovel(n0); });
+        txt.appendChild(resume); txt.appendChild(open);
+        now.appendChild(txt); hero.appendChild(now);
+        var next = document.createElement("div"); next.className = "home-next";
+        var nh = document.createElement("h3"); nh.textContent = reading.length > 1 ? "Also in progress" : "Nothing else in progress"; next.appendChild(nh);
+        reading.slice(1, 5).forEach(function (r) {
+          var m = document.createElement("div"); m.className = "home-mini";
+          var im = document.createElement("img"); im.alt = ""; if (r.n.cover_available) loadCover(im, r.n.id);
+          var t = document.createElement("div"); t.className = "t";
+          var b = document.createElement("b"); b.textContent = r.n.title || "Untitled";
+          var sm = document.createElement("small");
+          sm.textContent = KIND_ONE[mediaType(r.n)] + (r.pe.serial ? " · " + (mediaType(r.n) === "anime" ? "Episode " : "Chapter ") + r.pe.serial + (r.n.chapter_count ? " of " + r.n.chapter_count : "") : "");
+          t.appendChild(b); t.appendChild(sm);
+          m.appendChild(im); m.appendChild(t);
+          if (r.pe.serial && r.n.chapter_count) { var pm = document.createElement("div"); pm.className = "pm"; var pi = document.createElement("i"); pi.style.width = Math.min(100, Math.round(100 * r.pe.serial / r.n.chapter_count)) + "%"; pm.appendChild(pi); m.appendChild(pm); }
+          m.addEventListener("click", function () { current = { novel: r.n, chapters: [], offset: 0 }; openChapter(r.pe.id); });
+          next.appendChild(m);
+        });
+        hero.appendChild(next);
+        box.appendChild(hero);
+      }
+      var disk = document.createElement("div"); disk.className = "home-disk"; disk.id = "home-disk";
+      box.appendChild(disk);
+      renderHomeDisk(); homeDiskLoad();
+    }
+
+    tab("home", "Home", 0);
+    tab("all", "Everything", all.length);
+    ["anime", "manga", "manhwa", "manhua", "novel"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
+    if (partials) tab("partial", "Not fully downloaded", partials);
+    box.appendChild(tabs);
+    var rowsBox = document.getElementById("lib-rows");
+    rowsBox.innerHTML = "";
+    if (!home) return;
+    box = rowsBox;  // the rows go below the sort and filter bar
+
+    var ROW = 24;
+    var fresh = all.filter(function (n) { return hasNewChapters(n); }).slice(0, ROW).map(function (n) {
+      var got = (lib.got && lib.got[n.id]) || 0, pe = posOf(n.id);
+      return homeItem(n, "new", n.chapter_count && pe && pe.serial ? Math.round(100 * pe.serial / n.chapter_count) : 0);
+    });
+    homeRow(box, "New since you last read", fresh);
+    var added = all.slice().sort(function (a, b) { return (b.created_at || 0) - (a.created_at || 0); }).slice(0, ROW).map(function (n) { return homeItem(n); });
+    homeRow(box, "Recently added", added);
+    ["anime", "manga", "manhwa", "manhua", "novel"].forEach(function (k) {
+      var items = all.filter(function (n) { return mediaType(n) === k; });
+      items.sort(function (a, b) { return ((posOf(b.id) || {}).ts || b.created_at || 0) - ((posOf(a.id) || {}).ts || a.created_at || 0); });
+      homeRow(box, KIND_NAMES[k], items.slice(0, ROW).map(function (n) { return homeItem(n); }), items.length, k);
+    });
   }
   function renderLibraryNow() {
     saveView();
@@ -3136,6 +3339,9 @@ _READER_HTML = """<!DOCTYPE html>
 
     var cover = els["novel-cover"];
     cover.classList.add("hidden"); cover.removeAttribute("src");
+    var wash = document.querySelector("#novel-banner i");
+    if (wash) wash.style.backgroundImage = "";
+    cover.onload = function () { if (wash && cover.src) wash.style.backgroundImage = "url(" + JSON.stringify(cover.src) + ")"; };
     if (novel.cover_available) loadCover(cover, novel.id);
 
     els["novel-tags"].innerHTML = "";

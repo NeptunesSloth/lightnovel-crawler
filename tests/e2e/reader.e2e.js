@@ -27,6 +27,8 @@ async function open(browser, storage) {
   await page.goto(READER);
   await page.evaluate(([t, s]) => {
     localStorage.setItem("lncrawl_token", t);
+    // these checks read the full list: open on "Everything", not the home rows
+    localStorage.setItem("lncrawl_reader_home", "all");
     (s || []).forEach(([k, v]) => localStorage.setItem(k, v));
   }, [TOKEN, storage]);
   await page.goto(READER);
