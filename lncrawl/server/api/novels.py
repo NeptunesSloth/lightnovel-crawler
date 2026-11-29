@@ -192,9 +192,14 @@ _storage_lock = threading.Lock()
 _storage: Dict[str, Any] = {"measuring": False, "measured_at": None, "result": None}
 
 
+# What each folder inside a novel's folder holds, for the space breakdown.
+_KINDS = {"images": "pages", "artifacts": "ebooks", "chapters": "text"}
+
+
 def _measure_storage() -> None:
     try:
         sizes: Dict[str, int] = {}
+        kinds: Dict[str, int] = {}
         folders = [ctx.files.resolve("novels")]
         drive = ctx.books.folder() if ctx.books.plugged() else None
         if drive is not None:
@@ -207,9 +212,25 @@ def _measure_storage() -> None:
                     # Allocated blocks, not the apparent byte sum: this view answers
                     # "how full is the disk", and it is the measure the scrubber
                     # decides by when it starts deleting to make room.
-                    sizes[child.name] = sizes.get(child.name, 0) + dir_size(
-                        child.path, allocated=True
-                    )
+                    # By what it is, too: manga pages, e-book copies and chapter
+                    # text call for different ways of making room.
+                    whole = 0
+                    try:
+                        parts = list(os.scandir(child.path))
+                    except OSError:
+                        parts = []
+                    for part in parts:
+                        try:
+                            if part.is_dir(follow_symlinks=False):
+                                size = dir_size(part.path, allocated=True)
+                            else:
+                                size = part.stat(follow_symlinks=False).st_size
+                        except OSError:
+                            continue
+                        whole += size
+                        kind = _KINDS.get(part.name, "other")
+                        kinds[kind] = kinds.get(kind, 0) + size
+                    sizes[child.name] = sizes.get(child.name, 0) + whole
         largest = sorted(sizes.items(), key=lambda kv: -kv[1])[:15]
         # Titles for exactly the rows shown, not the newest 100 novels.
         titles = ctx.novels.titles_by_id([nid for nid, _ in largest])
@@ -217,6 +238,7 @@ def _measure_storage() -> None:
             "total": sum(sizes.values()),
             "exports": dir_size(ctx.files.resolve("exports"), allocated=True),
             "novel_count": len(sizes),
+            "kinds": kinds,
             "largest": [
                 {"id": nid, "title": titles.get(nid, nid), "size": size} for nid, size in largest
             ],

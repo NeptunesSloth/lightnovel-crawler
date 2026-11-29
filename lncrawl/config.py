@@ -365,6 +365,20 @@ class AppConfig(_Section):
         self._set("github_token", v)
 
     @property
+    def keep_manga_ebooks(self) -> bool:
+        """Keep E-book Copies of Manga.
+
+        A manga's pages are in the library already; an e-book of it (a CBZ or EPUB)
+        is the same pages a second time. When false, an imported manga file is not
+        kept beside its pages; an e-book is made when one is asked for. Default `true`.
+        """
+        return self._get("keep_manga_ebooks", True)
+
+    @keep_manga_ebooks.setter
+    def keep_manga_ebooks(self, v: bool) -> None:
+        self._set("keep_manga_ebooks", v)
+
+    @property
     def admin_email(self) -> str:
         """Admin Email.
 

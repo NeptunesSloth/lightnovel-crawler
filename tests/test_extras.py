@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import time
 from types import SimpleNamespace
 import unittest
@@ -128,6 +129,45 @@ class ExtrasTests(unittest.TestCase):
         with self.ctx.db.session() as sess:
             self.assertIsNotNone(sess.get(Artifact, "art-3"))
             self.assertIsNone(sess.get(Artifact, "art-1"))
+
+    def manga_with_book(self, novel_id: str, pages_here: bool) -> Path:
+        self.novel(novel_id, novel_id, manga=True)
+        self.chapter(novel_id, 1, f'<img src="images/{PAGE}.jpg"/>')
+        page = "b" * 32 if novel_id == "whole" else "c" * 32
+        with self.ctx.db.session() as sess:
+            sess.add(ChapterImage(id=page, url="x", chapter_id=f"{novel_id}-1", novel_id=novel_id))
+            sess.add(
+                Artifact(
+                    id=f"book-{novel_id}",
+                    novel_id=novel_id,
+                    format=OutputFormat.cbz,
+                    file_name=f"{novel_id}.cbz",
+                )
+            )
+            sess.commit()
+        if pages_here:
+            file = self.ctx.files.resolve(f"novels/{novel_id}/images/{page}.jpg")
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"page")
+        book = self.ctx.files.resolve(f"novels/{novel_id}/artifacts/{novel_id}.cbz")
+        book.parent.mkdir(parents=True, exist_ok=True)
+        book.write_bytes(b"every page again")
+        os.utime(book, (OLD, OLD))
+        return book
+
+    def test_a_mangas_e_book_goes_only_when_every_page_is_in_the_library(self) -> None:
+        whole = self.manga_with_book("whole", pages_here=True)
+        lacking = self.manga_with_book("lacking", pages_here=False)
+        found = extras._manga_ebooks()
+        self.assertEqual([novel_id for novel_id, _, _, _ in found], ["whole"])
+        self.ctx.config.app.keep_manga_ebooks = True
+        self.run_clean("manga_ebooks")
+        self.assertFalse(whole.exists())
+        self.assertTrue(lacking.exists())  # its pages could only come back out of it
+        self.assertFalse(self.ctx.config.app.keep_manga_ebooks)  # and not kept from now on
+        with self.ctx.db.session() as sess:
+            self.assertIsNone(sess.get(Artifact, "book-whole"))
+            self.assertIsNotNone(sess.get(Artifact, "book-lacking"))
 
     def test_leftovers_are_old_working_files_and_folders_of_deleted_novels(self) -> None:
         root = self.ctx.config.app.app_dir
