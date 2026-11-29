@@ -158,8 +158,8 @@ class ExtrasTests(unittest.TestCase):
     def test_a_mangas_e_book_goes_only_when_every_page_is_in_the_library(self) -> None:
         whole = self.manga_with_book("whole", pages_here=True)
         lacking = self.manga_with_book("lacking", pages_here=False)
-        found = extras._manga_ebooks()
-        self.assertEqual([novel_id for novel_id, _, _, _ in found], ["whole"])
+        self.assertTrue(extras._pages_all_here("whole"))
+        self.assertFalse(extras._pages_all_here("lacking"))
         self.ctx.config.app.keep_manga_ebooks = True
         self.run_clean("manga_ebooks")
         self.assertFalse(whole.exists())

@@ -2288,7 +2288,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     }).join("");
     var m = r.manga_ebooks || { novels: 0, size: 0 };
     document.getElementById("extras-manga_ebooks-text").textContent = m.novels
-      ? "E-book copies of manga: " + m.novels + " manga whose pages are all here, " + (fmtSize(m.size) || "0 MB") + " (made again when asked for)"
+      ? "E-book copies of manga: " + m.novels + " manga fully downloaded, up to " + (fmtSize(m.size) || "0 MB") + " (kept where pages are missing; made again when asked for)"
       : "E-book copies of manga: none to remove";
     document.getElementById("extras-manga_ebooks").disabled = !m.novels;
     document.getElementById("extras-manga_ebooks").checked = false;  // a choice, not a default
@@ -2302,10 +2302,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var bar = document.getElementById("extras-bar");
     bar.max = Math.max(1, s.total); bar.value = s.done;
     var text = s.running
-      ? (s.total ? "Cleaning up: " + s.done + " of " + s.total + (s.current ? " · " + s.current : "")
+      ? (s.total ? "Cleaning up: " + s.done + " of " + s.total + (s.current ? " · " + s.current : "") +
+          (s.freed ? " · " + fmtSize(s.freed) + " freed so far" : "")
           : "Getting ready (nothing is deleted yet): " + (s.current || "looking…"))
       : "Done: " + s.merged + " duplicate cop" + (s.merged === 1 ? "y" : "ies") + " merged" +
         (s.kept ? ", " + s.kept + " kept because they have chapters the other lacks" : "") +
+        (s.books_kept ? ", " + s.books_kept + " manga e-book(s) kept because pages are missing" : "") +
         ", " + (fmtSize(s.freed) || "0 MB") + " freed" + (s.failed ? ", " + s.failed + " could not be cleaned (" + s.error + ")" : "") + ".";
     document.getElementById("extras-text").textContent = text;
   }

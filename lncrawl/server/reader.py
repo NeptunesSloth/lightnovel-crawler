@@ -442,6 +442,7 @@ _READER_HTML = """<!DOCTYPE html>
           <button id="lib-restore" title="Load a backup made here, adding it to what you have">⤒ Restore a backup</button>
           <input id="lib-restore-file" type="file" accept="application/json,.json" class="hidden" />
           <button id="lib-getch" class="hidden" title="Download the chapters of every novel that has only its details (added by a discovery)">⬇ Get chapters for details-only novels</button>
+          <button id="lib-without" class="hidden" title="For every partly downloaded novel: do without the chapters that were tried and could not be had (the site gives an empty page, or they are only on another site). Those novels then count as complete. Chapters never tried are left as missing.">✓ Do without what can't be had</button>
           <button id="lib-finish" class="hidden" title="Download the missing chapters of every novel that has only some of its chapters, most popular first">⬇ Finish partly downloaded novels</button>
           <button id="lib-unfinished" title="Delete every novel that has only its details or only some of its chapters downloaded (admins)">🗑 Delete unfinished novels</button>
           <button id="lib-select" title="Select novels to delete or download">☑ Select</button>
@@ -983,7 +984,7 @@ _READER_HTML = """<!DOCTYPE html>
   }
 
   var els = {};
-  ["nav-back","search","lib-finish","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","lib-clear","lib-cats",
+  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","lib-clear","lib-cats",
    "lib-update","lib-status","lib-list","view-novel","novel-cover","novel-title","novel-meta","novel-tags",
    "novel-synopsis","continue-btn","heal-btn","heal-msg","chap-list","chap-more-wrap","chap-more",
    "view-reader","reader-title","reader-content","prev-btn","next-btn","reader-pos","font-up",
@@ -1821,6 +1822,8 @@ _READER_HTML = """<!DOCTYPE html>
     var part = partlyDownloaded().length;
     els["lib-finish"].textContent = "⬇ Finish " + part + " partly downloaded novel(s)";
     els["lib-finish"].classList.toggle("hidden", !part);
+    els["lib-without"].textContent = "✓ Do without what can't be had in " + part + " novel(s)";
+    els["lib-without"].classList.toggle("hidden", !part);
   }
   function partlyDownloaded() {
     if (!lib.got) return [];
@@ -1894,6 +1897,29 @@ _READER_HTML = """<!DOCTYPE html>
     if (!confirm("Download the missing chapters of " + todo.length + " partly downloaded novel(s)? " +
         "Chapters already here are skipped. Ones a site cannot give stay missing: open such a novel to do without them.")) return;
     getChapters(todo);
+  });
+  // Every partly downloaded novel in turn: the chapters tried and lost are done
+  // without, so a novel lacking only those counts as complete.
+  els["lib-without"].addEventListener("click", function () {
+    var todo = partlyDownloaded();
+    if (!todo.length) return;
+    if (!confirm("For " + todo.length + " partly downloaded novel(s): do without the chapters that were tried and could not be had? " +
+        "Novels lacking only those then count as complete. Chapters never tried stay missing, and it can be undone on each novel's page.")) return;
+    var btn = this, done = 0, closed = 0;
+    btn.disabled = true;
+    (function next() {
+      var n = todo[done];
+      if (!n) {
+        btn.disabled = false;
+        loadLibrary();
+        alert(closed + " novel(s) now count as complete. " + (todo.length - closed) + " still lack chapters that were never tried or have not failed: Finish partly downloaded gets those.");
+        return;
+      }
+      btn.textContent = "✓ Doing without… " + (done + 1) + " of " + todo.length;
+      api("/novel/" + n.id + "/skip-unavailable", { method: "POST" }).then(function (report) {
+        if (report && report.complete) closed += 1;
+      }).catch(function () {}).then(function () { done += 1; next(); });
+    })();
   });
   // ---- Site rankings ----
   var rankTimer = null;

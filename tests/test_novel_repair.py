@@ -451,6 +451,26 @@ class NovelRepairTests(unittest.TestCase):
             self.assertTrue(session.get(Chapter, "chapter-1").is_done)
             self.assertFalse(session.get(Chapter, "chapter-3").is_done)  # not here: not marked
 
+    def test_a_download_does_not_rest_for_chapters_the_site_only_gives_empty(self) -> None:
+        from lncrawl.services.scheduler.handlers import export_source
+
+        url = "https://novelfire.net/book/example"
+        with patch.object(export_source, "ctx", self.ctx):
+            self.assertFalse(export_source._only_empty_left([url]))  # 3 and 4 never tried
+            with self.ctx.db.session() as session:
+                for chapter_id in ("chapter-2", "chapter-3", "chapter-4"):
+                    chapter = session.get(Chapter, chapter_id)
+                    chapter.extra = {**chapter.extra, "download_status": "empty"}
+                    session.add(chapter)
+                session.commit()
+            self.assertTrue(export_source._only_empty_left([url]))
+            with self.ctx.db.session() as session:
+                chapter = session.get(Chapter, "chapter-4")
+                chapter.extra = {**chapter.extra, "download_status": "failed"}  # a block, say
+                session.add(chapter)
+                session.commit()
+            self.assertFalse(export_source._only_empty_left([url]))
+
     def test_chapters_that_cannot_be_had_can_be_done_without(self) -> None:
         # chapter 3 failed on the site, chapter 2 is empty; chapter 4 was never tried
         with self.ctx.db.session() as session:

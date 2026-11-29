@@ -267,6 +267,30 @@ def _run_lanes(count: int, lane: Callable[[int], None]) -> None:
 logger = logging.getLogger(__name__)
 
 
+def _only_empty_left(urls: List[str]) -> bool:
+    """Whether all that these novels still lack is chapters their site answered empty.
+
+    False when anything is merely not yet tried, or failed some other way (a
+    block, a timeout): those a rest may yet cure.
+    """
+    try:
+        for url in urls:
+            novel = ctx.novels.find_by_url(url)
+            if novel is None:
+                return False
+            report = ctx.chapters.completeness(novel.id)
+            if not report.gaps or any(gap.status != "empty" for gap in report.gaps):
+                return False
+            # "empty" is also said of a chapter with a file and nothing in it,
+            # whatever the last try ran into: only the site's own empty answer counts
+            lacking = ctx.chapters._by_serials(novel.id, [gap.serial for gap in report.gaps])
+            if any(ch.extra.get("download_status") != "empty" for ch in lacking):
+                return False
+        return bool(urls)
+    except Exception:
+        return False
+
+
 def _note_places(domain: str, places: Optional[Dict[str, int]]) -> None:
     """Keep the ranking places just read with the library's novels (for its sort)."""
     if not places:
@@ -1671,6 +1695,16 @@ class ExportSourceHandler(BaseHandler):
                     if attempt > 0:
                         if until_done:
                             if quiet > len(COOLDOWNS):
+                                break
+                            if quiet and _only_empty_left(pending):
+                                # The site answers, and has nothing for what is
+                                # left (a chapter it lists and leaves empty). No
+                                # rest will change that: it used to rest for
+                                # hours, six times over, before saying so.
+                                ctx.logger.info(
+                                    f"{len(pending)} novel(s) on {domain} lack only chapters "
+                                    "the site gives empty; not waiting for those"
+                                )
                                 break
                             wait = COOLDOWNS[quiet - 1] if quiet else RETRY_BACKOFF
                             ctx.logger.info(
