@@ -596,6 +596,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <label class="check"><input type="checkbox" id="extras-duplicates" checked /> <span id="extras-duplicates-text">Duplicate novels</span></label>
       <div id="extras-duplicates-list" class="muted" style="max-height:180px;overflow:auto;margin:4px 0 10px 24px"></div>
       <label class="check"><input type="checkbox" id="extras-ebooks" checked /> <span id="extras-ebooks-text">Extra e-book copies</span></label>
+      <label class="check" title="A manga's CBZ or EPUB is every page a second time. Only removed for manga whose every chapter and page is in the library, so nothing is lost; an e-book is made again whenever you ask for one (Download e-book). From then on, an imported manga's file is not kept beside its pages either."><input type="checkbox" id="extras-manga_ebooks" /> <span id="extras-manga_ebooks-text">E-book copies of manga</span></label>
       <label class="check"><input type="checkbox" id="extras-leftovers" checked /> <span id="extras-leftovers-text">Leftover files</span></label>
       <div id="extras-leftovers-list" class="muted" style="max-height:180px;overflow:auto;margin:4px 0 10px 24px"></div>
       <button id="extras-go">Clean up</button>
@@ -1735,6 +1736,18 @@ _TOOLS_HTML = """<!DOCTYPE html>
       }
       var box = document.getElementById("storage-largest");
       box.innerHTML = "";
+      if (s.kinds) {
+        var names = { pages: "manga pages and pictures", ebooks: "e-book copies", text: "chapter text", other: "covers and the rest" };
+        var parts = Object.keys(names).filter(function (k) { return s.kinds[k]; }).map(function (k) {
+          return (fmtSize(s.kinds[k]) || "0 MB") + " " + names[k];
+        });
+        if (parts.length) {
+          var by = document.createElement("div");
+          by.textContent = "Of that: " + parts.join(" · ");
+          by.style.marginBottom = "6px";
+          box.appendChild(by);
+        }
+      }
       (s.largest || []).slice(0, 8).forEach(function (n) {
         var d = document.createElement("div");
         d.textContent = fmtSize(n.size) + "  ·  " + n.title;
@@ -2273,7 +2286,13 @@ _TOOLS_HTML = """<!DOCTYPE html>
     document.getElementById("extras-leftovers-list").innerHTML = l.list.map(function (item) {
       return "<div>" + esc(item.path) + " (" + esc(item.why) + ", " + (fmtSize(item.size) || "0 MB") + ")</div>";
     }).join("");
-    document.getElementById("extras-go").disabled = !(d.sets || ebooks || l.count);
+    var m = r.manga_ebooks || { novels: 0, size: 0 };
+    document.getElementById("extras-manga_ebooks-text").textContent = m.novels
+      ? "E-book copies of manga: " + m.novels + " manga whose pages are all here, " + (fmtSize(m.size) || "0 MB") + " (made again when asked for)"
+      : "E-book copies of manga: none to remove";
+    document.getElementById("extras-manga_ebooks").disabled = !m.novels;
+    document.getElementById("extras-manga_ebooks").checked = false;  // a choice, not a default
+    document.getElementById("extras-go").disabled = !(d.sets || ebooks || l.count || m.novels);
     if (r.cleaning && r.cleaning.running) watchExtras();
   }
   var extrasTimer = null;
@@ -2314,7 +2333,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   });
   document.getElementById("extras-go").addEventListener("click", function () {
     if (!requireAuth()) return;
-    var kinds = ["duplicates", "ebooks", "leftovers"].filter(function (k) {
+    var kinds = ["duplicates", "ebooks", "leftovers", "manga_ebooks"].filter(function (k) {
       var box = document.getElementById("extras-" + k); return box.checked && !box.disabled;
     });
     if (!kinds.length) { log("Tick what to clean up first.", "log-err"); return; }

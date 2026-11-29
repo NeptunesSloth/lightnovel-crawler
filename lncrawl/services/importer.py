@@ -1048,7 +1048,13 @@ def import_book(
         if book.images:
             _write_images(novel, book, data, rows, signal)
 
-    _attach_artifact(novel, member, data, fmt, user_id)
+    # A manga's file is its pages a second time: not kept when the library is
+    # set to do without those copies (and its pages did come out of it).
+    keep = not (
+        book.manga and book.images and not getattr(ctx.config.app, "keep_manga_ebooks", True)
+    )
+    if keep:
+        _attach_artifact(novel, member, data, fmt, user_id)
     stats.attached += 1
     if created:
         stats.novels += 1
