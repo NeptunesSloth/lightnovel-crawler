@@ -252,6 +252,15 @@ class Crawler(ABC):
 
         data = self._image_bytes(url)
         img = Image.open(BytesIO(data))  # reads the header only
+        if output_file.parent.name == "images":  # a page, not a cover
+            from ..services import webp_pages
+
+            smaller = webp_pages.to_webp(data) if webp_pages.wanted() else None
+            if smaller is not None:
+                # from the site's own picture, so compressed the once
+                with atomic_write(output_file, "wb") as tmp:
+                    tmp.write(smaller)
+                return
         if _is_whole_plain_jpeg(img, data):
             # Already what would be written: keep the site's bytes as they are.
             # Decoding and re-encoding cost CPU on every page of a manga and

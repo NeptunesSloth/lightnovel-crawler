@@ -8,6 +8,7 @@ from ...dao import Artifact, LanguageCode
 from ...exceptions import AbortedException
 from ...utils.file_tools import move_into_place
 from ...utils.html_tools import extract_text
+from .. import webp_pages
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ def make_text(working_dir: Path, artifact: Artifact, signal=Event(), **kwargs) -
             raise AbortedException()
         for image in ctx.images.list(novel_id=artifact.novel_id):
             if image.is_available:
-                img_data = ctx.files.load(image.image_file)
+                img_data = webp_pages.as_jpeg(ctx.files.load(image.image_file))
                 zipf.writestr(f"images/{image.id}.jpg", img_data)
 
         if signal.is_set():

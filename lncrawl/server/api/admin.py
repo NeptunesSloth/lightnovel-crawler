@@ -513,6 +513,44 @@ def clean_extras(
         raise ServerError(400, str(error)) from error
 
 
+@router.get("/webp/preview", summary="Three pages of a manga as they are and as WebP")
+def webp_preview(
+    title: str = Query(description="Part of the manga's title"),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import webp_pages
+
+    try:
+        return webp_pages.preview(title)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.post("/webp", summary="Convert manga pages to WebP, in the background")
+def webp_start(
+    novel_id: str = Body(default="", embed=True),
+    include_fileonly: bool = Body(default=False, embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import webp_pages
+
+    return webp_pages.start(novel_id, include_fileonly)
+
+
+@router.delete("/webp", summary="Stop converting pages (what is done stays done)")
+def webp_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import webp_pages
+
+    return webp_pages.stop()
+
+
+@router.get("/webp/status", summary="How far converting pages has got")
+def webp_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import webp_pages
+
+    return webp_pages.status()
+
+
 @router.get("/extras/status", summary="How far cleaning up extras has got")
 def extras_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import extras

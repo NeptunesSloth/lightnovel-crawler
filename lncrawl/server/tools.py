@@ -581,6 +581,26 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <button id="storage-clean" class="secondary" title="Deletes the ZIPs made by site downloads (your novels stay). Backups are kept.">Delete old ZIPs</button>
     </div>
 
+    <h3>Smaller manga pages</h3>
+    <p class="hint">Stores manga pages as WebP: the same picture in about a quarter to a third less
+      space. It cannot be undone, so look first: name a manga and compare three of its pages.
+      A very long page that WebP cannot hold stays as it is. E-books are still made with JPEG pages.</p>
+    <div class="row">
+      <input id="webp-title" type="text" placeholder="Part of a manga's title" style="flex:1;min-width:180px" />
+      <button id="webp-preview" class="secondary" style="margin-top:0">Compare 3 pages</button>
+    </div>
+    <div id="webp-shown" style="margin-top:10px"></div>
+    <div class="row">
+      <button id="webp-one" class="secondary hidden">Convert this manga</button>
+      <button id="webp-all" class="secondary">Convert every manga</button>
+      <button id="webp-stop" class="secondary hidden">Stop</button>
+    </div>
+    <label class="check" title="A manga added from a file has no site to download it from again if you change your mind."><input type="checkbox" id="webp-fileonly" /> <span>Also manga added from a file (they cannot be downloaded again)</span></label>
+    <div id="webp-progress" class="hidden" style="margin-top:10px">
+      <progress id="webp-bar" max="1" value="0" style="width:100%"></progress>
+    </div>
+    <p class="muted" id="webp-text"></p>
+
     <h3>Covers</h3>
     <p class="hint">A novel whose cover could not be downloaded gets a pattern of coloured
       shapes instead. This fetches those covers again from their sites.</p>
@@ -771,7 +791,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       else button.removeAttribute("aria-current");
     });
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
-    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); }
+    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2266,6 +2286,85 @@ _TOOLS_HTML = """<!DOCTYPE html>
     }).catch(function (e) {
       document.getElementById("covers-text").textContent = "Could not fetch covers: " + e.message; busy(btn, false);
     });
+  });
+
+  // ---- Smaller manga pages (WebP) ----
+  var webpTimer = null, webpNovel = null;
+  function showWebp(s) {
+    var saved = (s.before || 0) - (s.after || 0);
+    var did = s.converted + " page(s) made smaller" + (saved > 0 ? ", " + (fmtSize(saved) || "0 MB") + " saved" : "") +
+      (s.kept ? ", " + s.kept + " left as they were" : "") + (s.failed ? ", " + s.failed + " could not be read" : "");
+    document.getElementById("webp-progress").classList.toggle("hidden", !s.running);
+    document.getElementById("webp-stop").classList.toggle("hidden", !s.running);
+    var bar = document.getElementById("webp-bar");
+    bar.max = Math.max(1, s.novels); bar.value = s.novels_done;
+    var text = "";
+    if (s.running) text = "Manga " + Math.min(s.novels_done + 1, s.novels) + " of " + s.novels + (s.current ? " · " + s.current : "") + " · " + did;
+    else if (s.error) text = "Stopped: " + s.error + " (" + did + ")";
+    else if (s.pages || s.novels) text = (s.stopped ? "Stopped; press Convert to carry on. " : "Done: ") + did + ".";
+    if (!s.running && s.new_pages) text += (text ? " " : "") + "New pages are stored as WebP as they are downloaded.";
+    document.getElementById("webp-text").textContent = text;
+  }
+  function watchWebp() {
+    if (webpTimer) return;
+    webpTimer = setInterval(function () {
+      if (document.hidden) return;
+      api("/admin/webp/status").then(function (s) {
+        showWebp(s);
+        if (!s.running) { clearInterval(webpTimer); webpTimer = null; }
+      }).catch(function () {});
+    }, 2000);
+  }
+  function loadWebp() {
+    // a conversion started earlier is still running after the page is opened again
+    api("/admin/webp/status").then(function (s) { showWebp(s); if (s.running) watchWebp(); }).catch(function () {});
+  }
+  function startWebp(body, ask) {
+    if (!requireAuth() || !confirm(ask)) return;
+    api("/admin/webp", { method: "POST", body: JSON.stringify(body) }).then(function (s) { showWebp(s); watchWebp(); })
+      .catch(function (e) { document.getElementById("webp-text").textContent = "Could not start: " + e.message; });
+  }
+  document.getElementById("webp-preview").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var btn = this, box = document.getElementById("webp-shown");
+    var title = document.getElementById("webp-title").value.trim();
+    if (!title) { document.getElementById("webp-text").textContent = "Type part of a manga's title first."; return; }
+    busy(btn, true); box.innerHTML = "";
+    api("/admin/webp/preview?title=" + encodeURIComponent(title)).then(function (r) {
+      webpNovel = r;
+      var one = document.getElementById("webp-one");
+      one.textContent = "Convert “" + r.title + "” (" + r.pages + " pages)";
+      one.classList.remove("hidden");
+      r.shown.forEach(function (page) {
+        var row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:8px;margin-bottom:10px";
+        [["Now", page.before, page.before_src], ["As WebP", page.after, page.after_src]].forEach(function (side) {
+          var cell = document.createElement("div"); cell.style.cssText = "flex:1;min-width:0";
+          var label = document.createElement("div"); label.className = "muted";
+          var cut = side[0] === "As WebP" && page.before ? " (" + Math.round(100 - 100 * page.after / page.before) + "% smaller)" : "";
+          label.textContent = side[0] + ": " + Math.round(side[1] / 1024) + " KB" + (page.note && side[0] === "As WebP" ? " · " + page.note : cut);
+          var img = document.createElement("img"); img.src = side[2]; img.style.cssText = "width:100%;display:block";
+          img.title = "Click to open full size"; img.style.cursor = "zoom-in";
+          img.addEventListener("click", function () { var w = window.open(""); if (w) { w.document.body.style.margin = "0"; w.document.body.appendChild(w.document.createElement("img")).src = side[2]; } });
+          cell.appendChild(label); cell.appendChild(img); row.appendChild(cell);
+        });
+        box.appendChild(row);
+      });
+      document.getElementById("webp-text").textContent = "";
+    }).catch(function (e) {
+      document.getElementById("webp-text").textContent = "Could not compare: " + e.message;
+    }).then(function () { busy(btn, false); });
+  });
+  document.getElementById("webp-one").addEventListener("click", function () {
+    if (!webpNovel) return;
+    startWebp({ novel_id: webpNovel.id }, "Convert the " + webpNovel.pages + " pages of “" + webpNovel.title + "” to WebP? The JPEGs are replaced: this cannot be undone.");
+  });
+  document.getElementById("webp-all").addEventListener("click", function () {
+    startWebp({ include_fileonly: document.getElementById("webp-fileonly").checked },
+      "Convert the pages of EVERY manga to WebP? The JPEGs are replaced: this cannot be undone. It takes many hours on a big library; you can stop it and carry on later, and pages downloaded from now on are stored as WebP too.");
+  });
+  document.getElementById("webp-stop").addEventListener("click", function () {
+    api("/admin/webp", { method: "DELETE" }).then(showWebp).catch(function () {});
   });
 
   // ---- Clean up extras ----
