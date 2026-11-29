@@ -173,6 +173,14 @@ DOWNLOADS_CSS = """
 """
 
 
+# The look above was tried and turned down. It is kept for reference and is not
+# applied: each page shows with its own styles, as before.
+APPLIED = False
+
+
 def themed(page: str, extra: str = "") -> str:
-    """``page`` with the shared look added after its own styles."""
+    """``page`` as it is; with the shared look added after its own styles when applied."""
+    if not APPLIED:
+        # the shelf marker on a library card belongs to that look: without it, not shown
+        return page.replace("</style>", "  .spine { display: none; }\n</style>", 1)
     return page.replace("</style>", THEME_CSS + extra + "</style>", 1)
