@@ -119,6 +119,12 @@ class NovelService:
                 stmt = stmt.where(Novel.domain != exclude_domain)
             return [t for t in sess.exec(stmt).all() if t]
 
+    def urls_of(self, domain: str) -> List[str]:
+        """The addresses of a site's novels in the library."""
+        with ctx.db.session() as sess:
+            novels = sess.exec(sq.select(Novel).where(Novel.domain == domain)).all()
+            return [novel.url for novel in novels if novel.url]
+
     def downloaded_titles(self, exclude_domain: Optional[str] = None) -> Dict[str, int]:
         """Titles of novels with every listed chapter downloaded, and how many that is.
 

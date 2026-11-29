@@ -761,11 +761,15 @@ class ExportSourceHandler(BaseHandler):
         found: List[str] = []
         capped = False
         started = monotonic()
+        # A novel the library has keeps the address the library knows it by: the
+        # ranking may write the same novel's address another way, and a second
+        # address made a second, empty entry of the novel.
+        known: Dict[str, str] = {url_key(url): url for url in ctx.novels.urls_of(domain)}
         try:
             for url in crawler.popular():
                 if self.signal.is_set():
                     raise AbortedException()
-                found.append(url)
+                found.append(known.get(url_key(url)) or str(url))
                 if len(found) % 24 == 0:
                     self._set_extra(phase="discovering", found=len(found), order="ranked")
                 if limit and len(found) >= limit:

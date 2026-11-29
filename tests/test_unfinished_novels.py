@@ -73,7 +73,7 @@ class UnfinishedNovelTests(unittest.TestCase):
                 Job(
                     user_id="u",
                     type=JobType.EXPORT_SOURCE,
-                    status=JobStatus.PAUSED,
+                    status=JobStatus.PENDING,
                     extra={"url": "https://c.com/", "urls": ["https://a.com/busy-novel"]},
                 )
             )
@@ -118,6 +118,21 @@ class UnfinishedNovelTests(unittest.TestCase):
         self.assertNotIn("behind", [item["id"] for item in found["novels"]])
         self.assertEqual(found["behind"], 1)
         self.assertEqual(found["partial"], 1)  # the one a download stopped in still counts
+
+    def test_a_paused_site_download_does_not_keep_its_sites_novels(self) -> None:
+        with Session(self.engine) as sess:
+            sess.add(
+                Job(
+                    user_id="u",
+                    type=JobType.EXPORT_SOURCE,
+                    status=JobStatus.PAUSED,
+                    extra={"url": "https://a.com/"},
+                )
+            )
+            sess.commit()
+        found = unfinished.find()
+        self.assertIn("partial", [item["id"] for item in found["novels"]])
+        self.assertEqual(found["kept_by"], ["b.com", "c.com"])  # the running and the queued one
 
     def test_one_kind_can_be_chosen(self) -> None:
         self.assertEqual(

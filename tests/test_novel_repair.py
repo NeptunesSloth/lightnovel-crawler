@@ -110,7 +110,11 @@ class NovelRepairTests(unittest.TestCase):
         walked = []
 
         def popular():
-            for found in (url, "https://novelfire.net/book/less-popular"):
+            # the ranking writes the address another way than the library has it
+            for found in (
+                "https://www.novelfire.net/book/example/",
+                "https://novelfire.net/book/less-popular",
+            ):
                 walked.append(found)
                 yield found
 
@@ -118,7 +122,7 @@ class NovelRepairTests(unittest.TestCase):
         self.source.popular = popular
         job = self.export_novel(discover=True, check_discovery=False, limit=1)
         self.assertEqual(job.extra["urls"], [url])  # the top 1, not a search's first
-        self.assertEqual(walked, [url])  # a limit stops reading the ranking
+        self.assertEqual(len(walked), 1)  # a limit stops reading the ranking
         self.assertEqual(job.extra.get("discovered"), 1)
 
     def test_a_download_resumed_from_before_rankings_is_put_in_ranking_order(self) -> None:

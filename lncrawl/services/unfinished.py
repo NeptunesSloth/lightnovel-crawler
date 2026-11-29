@@ -38,16 +38,24 @@ def _domain(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
+# The sites whose running or queued downloads keep their novels, to say so.
+_keeping: Set[str] = set()
+
+
 def _kept_by_downloads() -> Tuple[Set[str], Set[str], Set[str]]:
     """(novel ids, novel addresses, site domains) unfinished downloads still use."""
     ids: Set[str] = set()
     urls: Set[str] = set()
     domains: Set[str] = set()
+    _keeping.clear()
     with ctx.db.session() as sess:
         jobs = sess.exec(
             sq.select(Job.type, Job.extra).where(
                 sq.col(Job.is_done).is_(False),
-                sq.col(Job.status).in_([JobStatus.PENDING, JobStatus.RUNNING, JobStatus.PAUSED]),
+                # Not paused ones: a site download left paused kept every
+                # unfinished novel of its site from being deleted, for as long
+                # as it sat there, with nothing on screen to say which.
+                sq.col(Job.status).in_([JobStatus.PENDING, JobStatus.RUNNING]),
             )
         ).all()
     for kind, extra in jobs:
@@ -56,6 +64,7 @@ def _kept_by_downloads() -> Tuple[Set[str], Set[str], Set[str]]:
         if isinstance(url, str) and url:
             if kind in (JobType.EXPORT_SOURCE, JobType.DISCOVER_SOURCE, JobType.LIST_SOURCE):
                 domains.add(_domain(url))  # a whole site: any of its novels
+                _keeping.add(_domain(url))
             else:
                 urls.add(url)
         for key in ("urls", "novel_urls"):
@@ -139,6 +148,7 @@ def find(kind: str = "all") -> Dict[str, Any]:
         "partial": sum(1 for item in remove if item["done"]),
         "chapters": sum(item["done"] for item in remove),
         "kept": kept,
+        "kept_by": sorted(_keeping),
         "behind": behind,
     }
 

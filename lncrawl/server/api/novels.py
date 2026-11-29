@@ -164,6 +164,8 @@ def unfinished_novels(
         "partial": found["partial"],
         "chapters": found["chapters"],
         "kept": found["kept"],
+        "kept_by": found.get("kept_by", []),
+        "behind": found.get("behind", 0),
         "removing": unfinished.status(),
     }
 
