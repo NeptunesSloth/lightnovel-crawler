@@ -51,6 +51,7 @@ _state: Dict[str, Any] = {
     "freed": 0,
     "merged": 0,
     "kept": 0,
+    "books_kept": 0,
     "error": "",
     "current": "",
 }
@@ -171,39 +172,34 @@ def _old_ebooks() -> Tuple[List[str], List[Path]]:
 
 
 def _manga_ebooks() -> List[Tuple[str, str, List[str], List[Path]]]:
-    """E-books of manga whose pages are all in the library: (novel, title, records, files).
+    """E-books of manga with every chapter downloaded: (novel, title, records, files).
 
-    A manga's CBZ or EPUB is every page a second time, often gigabytes. It is
-    only offered for removal when nothing would be lost: every chapter is
-    downloaded and every page the manga has on record is there as a file. (A
-    manga missing pages keeps its e-book: the pages can be taken back out of it.)
+    A manga's CBZ or EPUB is every page a second time, often gigabytes. Drawn
+    up from the library's records alone, so it takes seconds: whether every
+    page is really there as a file is checked by :func:`_pages_all_here` just
+    before a manga's e-book is removed. (Listing the pages of every manga
+    first took the better part of an hour on a big library on a drive, twice
+    over, with the bar standing still.)
     """
     with ctx.db.session() as sess:
         manga = [(n.id, n.title) for n in sess.exec(sq.select(Novel).where(Novel.manga))]
         made: Dict[str, List[Tuple[str, str]]] = {}
         for artifact in sess.exec(sq.select(Artifact)).all():
             made.setdefault(artifact.novel_id, []).append((artifact.id, artifact.file_name))
+        undone = set(
+            sess.exec(
+                sq.select(Chapter.novel_id).where(sq.col(Chapter.is_done).is_(False)).distinct()
+            ).all()
+        )
+        listed = set(sess.exec(sq.select(Chapter.novel_id).distinct()).all())
+        paged = set(sess.exec(sq.select(ChapterImage.novel_id).distinct()).all())
     books = getattr(ctx, "books", None)
     now = time.time()
     found: List[Tuple[str, str, List[str], List[Path]]] = []
     for novel_id, title in manga:
         if novel_id not in made or (books is not None and books.unavailable(novel_id)):
             continue
-        with ctx.db.session() as sess:
-            chapters = sess.exec(
-                sq.select(Chapter.is_done).where(Chapter.novel_id == novel_id)
-            ).all()
-            pages = sess.exec(
-                sq.select(ChapterImage.id).where(ChapterImage.novel_id == novel_id)
-            ).all()
-        if not chapters or not all(chapters) or not pages:
-            continue
-        folder = ctx.files.resolve(f"novels/{novel_id}/images")
-        try:
-            here = {entry.name for entry in os.scandir(folder) if entry.stat().st_size > 0}
-        except OSError:
-            continue
-        if any(f"{page}.jpg" not in here for page in pages):
+        if novel_id in undone or novel_id not in listed or novel_id not in paged:
             continue
         files = [
             ctx.files.resolve(f"novels/{novel_id}/artifacts/{name}") for _, name in made[novel_id]
@@ -215,6 +211,23 @@ def _manga_ebooks() -> List[Tuple[str, str, List[str], List[Path]]]:
             (novel_id, title or "", [artifact_id for artifact_id, _ in made[novel_id]], files)
         )
     return found
+
+
+def _pages_all_here(novel_id: str) -> bool:
+    """Whether every page this manga has on record is there as a file.
+
+    A manga missing pages keeps its e-book: the pages can be taken back out of it.
+    """
+    with ctx.db.session() as sess:
+        pages = sess.exec(sq.select(ChapterImage.id).where(ChapterImage.novel_id == novel_id)).all()
+    if not pages:
+        return False
+    folder = ctx.files.resolve(f"novels/{novel_id}/images")
+    try:
+        here = {entry.name for entry in os.scandir(folder) if entry.stat().st_size > 0}
+    except OSError:
+        return False
+    return all(f"{page}.jpg" in here for page in pages)
 
 
 # --------------------------------------------------------------------------- #
@@ -291,6 +304,7 @@ def find() -> Dict[str, Any]:
     sets = _duplicate_sets()
     rows, ebook_files = _old_ebooks()
     leftovers = _leftovers()
+    sizes = [_size(path) for path, _ in leftovers]  # once: a folder is walked to size it
     return {
         "duplicates": {
             "sets": len(sets),
@@ -304,10 +318,10 @@ def find() -> Dict[str, Any]:
         },
         "leftovers": {
             "count": len(leftovers),
-            "size": sum(_size(path) for path, _ in leftovers),
+            "size": sum(sizes),
             "list": [
-                {"path": str(path), "why": why, "size": _size(path)}
-                for path, why in leftovers[:200]
+                {"path": str(path), "why": why, "size": size}
+                for (path, why), size in zip(leftovers[:200], sizes)
             ],
         },
         "manga_ebooks": _manga_summary(),
@@ -347,6 +361,7 @@ def start(kinds: List[str]) -> Dict[str, Any]:
             freed=0,
             merged=0,
             kept=0,
+            books_kept=0,
             error="",
             current="Looking for extras…",
         )
@@ -366,11 +381,20 @@ def _remove(path: Path) -> int:
 def _clean(kinds: List[str]) -> None:
     try:
         steps: List[Tuple[str, Callable[[], None]]] = []
+
+        def looking(what: str) -> None:
+            # the list of what to clean takes minutes on a big library on a
+            # drive: the bar stood still, saying nothing, until it was drawn up
+            with _lock:
+                _state["current"] = what
+
         if "duplicates" in kinds:
+            looking("Finding duplicate novels…")
             for copies in _duplicate_sets():
                 ids = [copy["id"] for copy in copies]
                 steps.append((copies[0]["title"] or "", _merger(ids)))
         if "ebooks" in kinds:
+            looking("Finding older e-book copies…")
             rows, files = _old_ebooks()
             if rows:
                 steps.append(("Old e-book records", _forget_rows(rows)))
@@ -379,11 +403,11 @@ def _clean(kinds: List[str]) -> None:
         if "manga_ebooks" in kinds:
             # and from now on: an imported manga's file is not kept beside its pages
             ctx.config.app.keep_manga_ebooks = False
-            for _, title, rows, files in _manga_ebooks():
-                steps.append((title, _forget_rows(rows)))
-                for file in files:
-                    steps.append((title, _deleter(file)))
+            looking("Finding e-book copies of manga…")
+            for novel_id, title, rows, files in _manga_ebooks():
+                steps.append((title, _manga_book_remover(novel_id, rows, files)))
         if "leftovers" in kinds:
+            looking("Finding leftover files…")
             for path, _ in _leftovers():
                 steps.append((path.name, _deleter(path)))
         with _lock:
@@ -430,6 +454,19 @@ def _forget_rows(rows: List[str]) -> Callable[[], None]:
             sess.commit()
 
     return forget
+
+
+def _manga_book_remover(novel_id: str, rows: List[str], files: List[Path]) -> Callable[[], None]:
+    def remove() -> None:
+        if not _pages_all_here(novel_id):
+            with _lock:
+                _state["books_kept"] += 1  # pages are missing: its e-book may give them back
+            return
+        _forget_rows(rows)()
+        for file in files:
+            _deleter(file)()
+
+    return remove
 
 
 def _deleter(path: Path) -> Callable[[], None]:

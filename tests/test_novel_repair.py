@@ -110,7 +110,11 @@ class NovelRepairTests(unittest.TestCase):
         walked = []
 
         def popular():
-            for found in (url, "https://novelfire.net/book/less-popular"):
+            # the ranking writes the address another way than the library has it
+            for found in (
+                "https://www.novelfire.net/book/example/",
+                "https://novelfire.net/book/less-popular",
+            ):
                 walked.append(found)
                 yield found
 
@@ -118,7 +122,7 @@ class NovelRepairTests(unittest.TestCase):
         self.source.popular = popular
         job = self.export_novel(discover=True, check_discovery=False, limit=1)
         self.assertEqual(job.extra["urls"], [url])  # the top 1, not a search's first
-        self.assertEqual(walked, [url])  # a limit stops reading the ranking
+        self.assertEqual(len(walked), 1)  # a limit stops reading the ranking
         self.assertEqual(job.extra.get("discovered"), 1)
 
     def test_a_download_resumed_from_before_rankings_is_put_in_ranking_order(self) -> None:
@@ -446,6 +450,26 @@ class NovelRepairTests(unittest.TestCase):
         with self.ctx.db.session() as session:
             self.assertTrue(session.get(Chapter, "chapter-1").is_done)
             self.assertFalse(session.get(Chapter, "chapter-3").is_done)  # not here: not marked
+
+    def test_a_download_does_not_rest_for_chapters_the_site_only_gives_empty(self) -> None:
+        from lncrawl.services.scheduler.handlers import export_source
+
+        url = "https://novelfire.net/book/example"
+        with patch.object(export_source, "ctx", self.ctx):
+            self.assertFalse(export_source._only_empty_left([url]))  # 3 and 4 never tried
+            with self.ctx.db.session() as session:
+                for chapter_id in ("chapter-2", "chapter-3", "chapter-4"):
+                    chapter = session.get(Chapter, chapter_id)
+                    chapter.extra = {**chapter.extra, "download_status": "empty"}
+                    session.add(chapter)
+                session.commit()
+            self.assertTrue(export_source._only_empty_left([url]))
+            with self.ctx.db.session() as session:
+                chapter = session.get(Chapter, "chapter-4")
+                chapter.extra = {**chapter.extra, "download_status": "failed"}  # a block, say
+                session.add(chapter)
+                session.commit()
+            self.assertFalse(export_source._only_empty_left([url]))
 
     def test_chapters_that_cannot_be_had_can_be_done_without(self) -> None:
         # chapter 3 failed on the site, chapter 2 is empty; chapter 4 was never tried

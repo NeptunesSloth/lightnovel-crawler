@@ -9,6 +9,7 @@ from ...context import ctx
 from ...dao import Artifact
 from ...exceptions import AbortedException
 from ...utils.file_tools import move_into_place
+from .. import webp_pages
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,12 @@ def make_cbz(working_dir: Path, artifact: Artifact, signal: Event = Event(), **k
     out_file.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(tmp_file, "w", zipfile.ZIP_STORED) as zf:
         for arcname, file in pages:
-            zf.write(file, arcname=arcname)
+            data = file.read_bytes()
+            if webp_pages.is_webp(data):
+                # a comic archive is read by apps of every age: JPEG, as named
+                zf.writestr(arcname, webp_pages.as_jpeg(data))
+            else:
+                zf.write(file, arcname=arcname)
         zf.writestr(ABOUT, json.dumps(about, ensure_ascii=False))
     move_into_place(tmp_file, out_file)
     logger.info(f"Created: {out_file} ({len(pages)} pages)")

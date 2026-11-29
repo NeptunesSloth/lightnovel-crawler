@@ -374,6 +374,19 @@ class AppConfig(_Section):
         """
         return self._get("keep_manga_ebooks", True)
 
+    @property
+    def pages_as_webp(self) -> bool:
+        """Store New Manga Pages as WebP.
+
+        The same picture in a quarter to a third less space. Turned on when the
+        whole library's pages are converted (Tools → Space). Default `false`.
+        """
+        return self._get("pages_as_webp", False)
+
+    @pages_as_webp.setter
+    def pages_as_webp(self, v: bool) -> None:
+        self._set("pages_as_webp", v)
+
     @keep_manga_ebooks.setter
     def keep_manga_ebooks(self, v: bool) -> None:
         self._set("keep_manga_ebooks", v)

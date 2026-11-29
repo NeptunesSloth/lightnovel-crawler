@@ -28,6 +28,7 @@ from ....utils.keep_awake import keep_awake
 from ....utils.notify import notify_finished
 from ....utils.time_utils import current_timestamp
 from ...crawl_engine import CrawlStalledError, crawl_items
+from ...novels import MANGA_MARK
 from ...ranking import note_places, url_key
 from ._base import AbortedException, BaseHandler, HandlerException
 from .export_pace import RPS_MAX, PaceController, estimate_left, pressure
@@ -264,6 +265,30 @@ def _run_lanes(count: int, lane: Callable[[int], None]) -> None:
 
 
 logger = logging.getLogger(__name__)
+
+
+def _only_empty_left(urls: List[str]) -> bool:
+    """Whether all that these novels still lack is chapters their site answered empty.
+
+    False when anything is merely not yet tried, or failed some other way (a
+    block, a timeout): those a rest may yet cure.
+    """
+    try:
+        for url in urls:
+            novel = ctx.novels.find_by_url(url)
+            if novel is None:
+                return False
+            report = ctx.chapters.completeness(novel.id)
+            if not report.gaps or any(gap.status != "empty" for gap in report.gaps):
+                return False
+            # "empty" is also said of a chapter with a file and nothing in it,
+            # whatever the last try ran into: only the site's own empty answer counts
+            lacking = ctx.chapters._by_serials(novel.id, [gap.serial for gap in report.gaps])
+            if any(ch.extra.get("download_status") != "empty" for ch in lacking):
+                return False
+        return bool(urls)
+    except Exception:
+        return False
 
 
 def _note_places(domain: str, places: Optional[Dict[str, int]]) -> None:
@@ -761,11 +786,15 @@ class ExportSourceHandler(BaseHandler):
         found: List[str] = []
         capped = False
         started = monotonic()
+        # A novel the library has keeps the address the library knows it by: the
+        # ranking may write the same novel's address another way, and a second
+        # address made a second, empty entry of the novel.
+        known: Dict[str, str] = {url_key(url): url for url in ctx.novels.urls_of(domain)}
         try:
             for url in crawler.popular():
                 if self.signal.is_set():
                     raise AbortedException()
-                found.append(url)
+                found.append(known.get(url_key(url)) or str(url))
                 if len(found) % 24 == 0:
                     self._set_extra(phase="discovering", found=len(found), order="ranked")
                 if limit and len(found) >= limit:
@@ -1667,6 +1696,16 @@ class ExportSourceHandler(BaseHandler):
                         if until_done:
                             if quiet > len(COOLDOWNS):
                                 break
+                            if quiet and _only_empty_left(pending):
+                                # The site answers, and has nothing for what is
+                                # left (a chapter it lists and leaves empty). No
+                                # rest will change that: it used to rest for
+                                # hours, six times over, before saying so.
+                                ctx.logger.info(
+                                    f"{len(pending)} novel(s) on {domain} lack only chapters "
+                                    "the site gives empty; not waiting for those"
+                                )
+                                break
                             wait = COOLDOWNS[quiet - 1] if quiet else RETRY_BACKOFF
                             ctx.logger.info(
                                 f"Export round {attempt + 1}: {len(pending)} novel(s) left on "
@@ -2025,7 +2064,10 @@ def _download_novel(
     if novel is None or not ctx.chapters.list_ids(novel_id=novel.id):
         novel = ctx.crawler.fetch_novel(user_id, novel_url, signal=signal, custom=crawler)
 
-    norm = _norm_title(novel.title)
+    # (a manga and a novel of one title are different things to have)
+    norm = _norm_title(
+        f"{novel.title}{MANGA_MARK}" if getattr(novel, "manga", False) else novel.title
+    )
     # had already only if that copy holds (nearly) as many chapters as this one lists
     if (
         dedupe

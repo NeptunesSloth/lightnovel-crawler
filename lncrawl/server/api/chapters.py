@@ -40,7 +40,10 @@ def serve_chapter_image(
         if path is None:
             raise ServerErrors.no_such_file
     # Manga pages are re-read often; a 304 skips sending the image again.
-    return cached_file_response(request, path, "image/jpeg")
+    # a page's file is named .jpg whether it holds a JPEG or a WebP
+    from ...services import webp_pages
+
+    return cached_file_response(request, path, webp_pages.media_type(path))
 
 
 @router.get("/{chapter_id}", summary="Returns a chapter details")

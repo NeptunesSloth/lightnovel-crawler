@@ -11,6 +11,7 @@ from ...context import ctx
 from ...dao import Artifact, Chapter, LanguageCode, Novel, Volume
 from ...exceptions import AbortedException
 from ...utils.file_tools import move_into_place
+from .. import webp_pages
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ class _StoredImage(epub.EpubImage):
         self._stored: str = stored
 
     def get_content(self, default: Optional[bytes] = None) -> bytes:
-        return ctx.files.load(self._stored)
+        return webp_pages.as_jpeg(ctx.files.load(self._stored))  # e-readers and WebP
 
 
 STYLE_FILE_NAME = "style.css"

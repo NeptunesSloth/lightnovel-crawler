@@ -40,7 +40,10 @@ class WeebCentralCrawler(LegacyCrawler):
                 match = re.search(r"/series/(" + ULID + ")", a["href"])
                 if match and match.group(1) not in seen:
                     seen.add(match.group(1))
-                    fresh.append(f"https://weebcentral.com/series/{match.group(1)}")
+                    # the address as the search gives it (with the series' name on
+                    # the end): the library knows a series by that one, and the
+                    # bare one made a second, empty entry of each series
+                    fresh.append(self.absolute_url(a["href"].split("?")[0]))
             if not fresh:
                 return  # past the last page
             yield from fresh
