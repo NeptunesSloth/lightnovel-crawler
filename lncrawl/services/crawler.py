@@ -1,6 +1,8 @@
 from contextlib import contextmanager
 from difflib import SequenceMatcher
 import logging
+from pathlib import Path
+import re
 from threading import Event, Lock
 from time import monotonic, sleep
 from typing import Callable, Dict, Iterator, List, Optional, Set, Tuple, Union
@@ -23,6 +25,21 @@ logger = logging.getLogger(__name__)
 
 # An episode's video smaller than this is an error page or a cut download.
 VIDEO_LEAST = 200_000
+
+
+_RE_ADDRESS = re.compile(r"\s*(?:<[^>]+>\s*)*[\w-]+(?:\.[\w-]+)+(?:/\S*)?\s*(?:<[^>]+>\s*)*")
+
+
+def without_site_stamps(vtt: str) -> str:
+    """Subtitles without the lines that are only a web address (a site's stamp)."""
+    kept = []
+    for block in re.split(r"\n[ \t]*\n", vtt.replace("\r\n", "\n")):
+        lines = block.strip("\n").split("\n")
+        timing = next((i for i, line in enumerate(lines) if "-->" in line), None)
+        if timing is not None and _RE_ADDRESS.fullmatch(" ".join(lines[timing + 1 :]) or "x x"):
+            continue
+        kept.append(block.strip("\n"))
+    return "\n\n".join(kept) + "\n"
 
 
 def video_file(novel_id: str, serial: int) -> str:
@@ -501,12 +518,18 @@ class CrawlerService:
             # hundreds of megabytes arrives its clock stands still. A transfer
             # that stops is caught by the read timeout instead.
             with waiting_turn():
-                crawler.scraper.get_file(
-                    str(video["url"]),
-                    target,
-                    headers=dict(video.get("headers") or {}),
-                    signal=transfer.Beat(crawler.scraper.signal),
-                )
+                if video.get("kind") == "hls":
+                    # a stream of short pieces, joined into one file here
+                    from . import hls
+
+                    hls.save(crawler, video, target, crawler.scraper.signal)
+                else:
+                    crawler.scraper.get_file(
+                        str(video["url"]),
+                        target,
+                        headers=dict(video.get("headers") or {}),
+                        signal=transfer.Beat(crawler.scraper.signal),
+                    )
             if not target.is_file() or target.stat().st_size < VIDEO_LEAST:
                 target.unlink(missing_ok=True)
                 raise EmptyChapterError(f"The episode's video did not download: {model.url}")
@@ -515,7 +538,41 @@ class CrawlerService:
                     target.unlink(missing_ok=True)
                     raise EmptyChapterError(f"What came was not a video file: {model.url}")
         name = target.name
-        model.body = f'<p><video controls preload="metadata" src="videos/{name}"></video></p>'
+        tracks = self._save_subtitles(crawler, video, target)
+        model.body = (
+            f'<p><video controls preload="metadata" src="videos/{name}">{tracks}</video></p>'
+        )
+
+    def _save_subtitles(self, crawler: Crawler, video: dict, target: Path) -> str:
+        """Keep the episode's subtitles beside it; the player's <track> lines for them.
+
+        Subtitles that will not come are done without: the episode still plays.
+        """
+        tracks = ""
+        for index, subtitle in enumerate(video.get("subtitles") or []):
+            language = re.sub(r"[^a-z-]", "", str(subtitle.get("language") or "").lower())[:8]
+            url = str(subtitle.get("url") or "")
+            if not language or not url:
+                continue
+            file = target.with_name(f"{target.stem}.{language}.vtt")
+            try:
+                if not (file.is_file() and file.stat().st_size):
+                    # their host asks for what the video's pieces are asked with
+                    headers = dict(video.get("piece_headers") or video.get("headers") or {})
+                    text = crawler.scraper.fetch("GET", url, headers=headers, navigation=False).text
+                    if not text.lstrip("\ufeff").startswith("WEBVTT"):
+                        continue
+                    file.write_text(without_site_stamps(text), encoding="utf-8")
+            except Exception as error:
+                logger.info(f"Subtitles ({language}) did not come: {error}")
+                continue
+            label = re.sub(r'[<>"&]', "", str(subtitle.get("label") or language))
+            first = " default" if not tracks else ""
+            tracks += (
+                f'<track kind="subtitles" srclang="{language}" label="{label}" '
+                f'src="videos/{file.name}"{first}>'
+            )
+        return tracks
 
     def fetch_image(
         self,

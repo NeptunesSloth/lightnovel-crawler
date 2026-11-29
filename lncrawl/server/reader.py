@@ -3454,7 +3454,13 @@ _READER_HTML = """<!DOCTYPE html>
     if (src.indexOf("videos/") !== 0 || !novel || !novel.id) return false;
     video.style.cssText = "display:block;width:100%;max-height:85vh;background:#000";
     video.setAttribute("playsinline", "");
-    video.src = "/static/novels/" + encodeURIComponent(novel.id) + "/" + src + "?token=" + encodeURIComponent(token());
+    var inLibrary = function (name) { return "/static/novels/" + encodeURIComponent(novel.id) + "/" + name + "?token=" + encodeURIComponent(token()); };
+    // its subtitles are files beside it
+    video.querySelectorAll("track[src]").forEach(function (track) {
+      var name = track.getAttribute("src") || "";
+      if (name.indexOf("videos/") === 0) track.src = inLibrary(name);
+    });
+    video.src = inLibrary(src);
     var saved = 0, started = videoPositions()[chapterId] || 0;
     video.addEventListener("loadedmetadata", function () {
       // not from the very end: an episode finished before starts over

@@ -100,7 +100,8 @@ class SaveVideoTests(unittest.TestCase):
         )
 
     def save(self, model: Chapter, has_video: bool = True) -> None:
-        CrawlerService._save_video(SimpleNamespace(), self.crawler(has_video), self.chapter, model)  # type: ignore[arg-type]
+        service = SimpleNamespace(_save_subtitles=lambda crawler, video, target: "")
+        CrawlerService._save_video(service, self.crawler(has_video), self.chapter, model)  # type: ignore[arg-type]
 
     def episode(self) -> Chapter:
         model = Chapter(
@@ -143,3 +144,128 @@ class SaveVideoTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+MASTER = """#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="stereo",NAME="English",LANGUAGE="eng",URI="a1en/playlist.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="stereo",NAME="Japanese",DEFAULT=YES,LANGUAGE="jpn",URI="a1jp/playlist.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="stereo",NAME="Japanese",DEFAULT=YES,LANGUAGE="jpn",URI="b2jp/playlist.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5,RESOLUTION=1280x720,AUDIO="stereo"
+a1v720/playlist.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1920x1080,AUDIO="stereo"
+b2v1080/playlist.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=640x360,AUDIO="stereo"
+b2v360/playlist.m3u8
+"""
+
+
+class StreamTests(unittest.TestCase):
+    def test_the_picture_wanted_and_its_own_sound_are_chosen(self) -> None:
+        from lncrawl.services import hls
+
+        variants, audios = hls.parse_master(MASTER, "https://h.example/m/master.m3u8")
+        self.assertEqual(sorted(v["height"] for v in variants), [360, 720, 1080])
+        self.assertEqual(
+            hls.pick_variant(variants, 720)["url"], "https://h.example/m/a1v720/playlist.m3u8"
+        )
+        self.assertEqual(hls.pick_variant(variants, 480)["height"], 360)
+        self.assertEqual(hls.pick_variant(variants, 200)["height"], 360)  # all taller: the smallest
+        tall = hls.pick_variant(variants, 2000)
+        # the sound made with that picture, in the language asked for or the stream's own
+        self.assertTrue(hls.pick_audio(audios, tall, "jpn")["url"].endswith("b2jp/playlist.m3u8"))
+        small = hls.pick_variant(variants, 720)
+        self.assertTrue(hls.pick_audio(audios, small, "")["url"].endswith("a1jp/playlist.m3u8"))
+        self.assertTrue(hls.pick_audio(audios, small, "eng")["url"].endswith("a1en/playlist.m3u8"))
+        self.assertIsNone(hls.pick_audio([], small))
+
+    def test_pieces_are_listed_in_order_and_what_cannot_be_joined_is_refused(self) -> None:
+        from lncrawl.services import hls
+
+        plain = "#EXTM3U\n#EXTINF:6,\n//cdn.example/x/000.jpg\n#EXTINF:6,\n001.jpg\n"
+        self.assertEqual(
+            hls.pieces(plain, "https://h.example/m/v/playlist.m3u8"),
+            ["https://cdn.example/x/000.jpg", "https://h.example/m/v/001.jpg"],
+        )
+        for line in ('#EXT-X-KEY:METHOD=AES-128,URI="k"', '#EXT-X-MAP:URI="init.mp4"'):
+            with self.assertRaises(EmptyChapterError):
+                hls.pieces(f"#EXTM3U\n{line}\n#EXTINF:6,\n000.ts\n", "https://h.example/p.m3u8")
+
+    def test_pieces_are_written_one_after_another_and_a_page_in_their_place_fails(self) -> None:
+        from lncrawl.services import hls
+
+        served = {"u1": b"G" + b"1" * 10, "u2": b"G" + b"2" * 10, "bad": b"<html>blocked</html>"}
+        asked: List[Any] = []
+
+        def fetch(method: str, url: str, **kwargs: Any) -> Any:
+            asked.append((url, kwargs.get("headers")))
+            return SimpleNamespace(content=served[url])
+
+        crawler = SimpleNamespace(scraper=SimpleNamespace(fetch=fetch))
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "picture.ts"
+            with patch.object(transfer, "_last_bytes", 0.0):
+                hls._gather(crawler, ["u1", "u2"], {"Origin": "https://p.example"}, target, Event())
+                self.assertTrue(transfer.alive())  # said so as the pieces came
+            self.assertEqual(target.read_bytes(), served["u1"] + served["u2"])
+            self.assertEqual(asked[0], ("u1", {"Origin": "https://p.example"}))
+            with self.assertRaises(EmptyChapterError):
+                hls._gather(crawler, ["u1", "bad"], {}, target, Event())
+
+    def test_with_no_ffmpeg_the_episode_says_so(self) -> None:
+        from lncrawl.services import hls
+
+        with patch.object(hls, "ffmpeg", lambda: None):
+            with self.assertRaises(EmptyChapterError) as raised:
+                hls.save(SimpleNamespace(), {"url": "https://h.example/master.m3u8"}, Path("x.mp4"))
+        self.assertIn("ffmpeg", str(raised.exception))
+
+
+class SubtitleTests(unittest.TestCase):
+    VTT = (
+        "WEBVTT\n\n00:00:00.000 --> 00:00:05.000 line:0% align:end\n<b>site.example</b>\n\n"
+        "1\n00:00:06.000 --> 00:00:08.000\nA line of speech.\n\n"
+        "00:00:09.000 --> 00:00:10.000\nSee example.com for more, he said.\n"
+    )
+
+    def test_a_sites_stamp_is_left_out_and_speech_is_kept(self) -> None:
+        cleaned = crawler_module.without_site_stamps(self.VTT)
+        self.assertTrue(cleaned.startswith("WEBVTT\n\n1\n00:00:06.000"))
+        self.assertNotIn("site.example", cleaned)
+        self.assertIn("See example.com for more, he said.", cleaned)  # speech naming a site stays
+
+    def test_subtitles_are_kept_beside_the_episode_and_named_in_the_player(self) -> None:
+        asked: List[Any] = []
+
+        def fetch(method: str, url: str, **kwargs: Any) -> Any:
+            asked.append(kwargs.get("headers"))
+            if "gone" in url:
+                raise RuntimeError("403")
+            return SimpleNamespace(text=self.VTT if "en" in url else "<html>no</html>")
+
+        crawler = SimpleNamespace(scraper=SimpleNamespace(fetch=fetch))
+        video = {
+            "piece_headers": {"Origin": "https://p.example"},
+            "subtitles": [
+                {"language": "en", "label": 'English "CC"', "url": "https://s.example/en.vtt"},
+                {
+                    "language": "de",
+                    "label": "German",
+                    "url": "https://s.example/de.vtt",
+                },  # not subtitles
+                {
+                    "language": "fr",
+                    "label": "French",
+                    "url": "https://s.example/gone.vtt",
+                },  # will not come
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "000003.mp4"
+            tracks = CrawlerService._save_subtitles(SimpleNamespace(), crawler, video, target)  # type: ignore[arg-type]
+            self.assertEqual(
+                tracks,
+                '<track kind="subtitles" srclang="en" label="English CC" src="videos/000003.en.vtt" default>',
+            )
+            self.assertNotIn("site.example", (Path(tmp) / "000003.en.vtt").read_text())
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["000003.en.vtt"])
+        self.assertEqual(asked[0], {"Origin": "https://p.example"})  # asked as the pieces are
