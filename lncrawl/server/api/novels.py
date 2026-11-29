@@ -206,9 +206,20 @@ def _measure_storage() -> None:
         drive = ctx.books.folder() if ctx.books.plugged() else None
         if drive is not None:
             folders.append(drive / "novels")  # books kept on a drive of their own
-        for novels_dir in folders:
+        drives: List[Dict[str, Any]] = []
+        for index, novels_dir in enumerate(folders):
             if not novels_dir.is_dir():
                 continue
+            # each drive on its own too: with books on a second drive the one
+            # total said nothing about which of the two is filling up
+            here: Dict[str, int] = {}
+            drives.append(
+                {
+                    "name": "Books drive" if index else "Library's drive",
+                    "path": str(novels_dir.parent),
+                    "kinds": here,
+                }
+            )
             for child in os.scandir(novels_dir):
                 if child.is_dir(follow_symlinks=False):
                     # Allocated blocks, not the apparent byte sum: this view answers
@@ -232,6 +243,7 @@ def _measure_storage() -> None:
                         whole += size
                         kind = _KINDS.get(part.name, "other")
                         kinds[kind] = kinds.get(kind, 0) + size
+                        here[kind] = here.get(kind, 0) + size
                     sizes[child.name] = sizes.get(child.name, 0) + whole
         largest = sorted(sizes.items(), key=lambda kv: -kv[1])[:15]
         # Titles for exactly the rows shown, not the newest 100 novels.
@@ -241,6 +253,7 @@ def _measure_storage() -> None:
             "exports": dir_size(ctx.files.resolve("exports"), allocated=True),
             "novel_count": len(sizes),
             "kinds": kinds,
+            "drives": [{**drive, "used": sum(drive["kinds"].values())} for drive in drives],
             "largest": [
                 {"id": nid, "title": titles.get(nid, nid), "size": size} for nid, size in largest
             ],
@@ -268,6 +281,17 @@ def novels_storage(
         result.update(free=usage.free, disk_total=usage.total)
     except OSError:
         pass
+    drives: List[Dict[str, Any]] = []
+    for drive in result.get("drives") or []:
+        drive = dict(drive)
+        try:
+            usage = shutil.disk_usage(drive["path"])
+            drive.update(free=usage.free, disk_total=usage.total)
+        except OSError:
+            pass  # unplugged since it was measured
+        drives.append(drive)
+    if drives:
+        result["drives"] = drives
     return result
 
 

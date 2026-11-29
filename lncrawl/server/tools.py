@@ -1736,8 +1736,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
       }
       var box = document.getElementById("storage-largest");
       box.innerHTML = "";
+      var names = {};
       if (s.kinds) {
-        var names = { pages: "manga pages and pictures", ebooks: "e-book copies", text: "chapter text", other: "covers and the rest" };
+        names = { pages: "manga pages and pictures", ebooks: "e-book copies", text: "chapter text", other: "covers and the rest" };
         var parts = Object.keys(names).filter(function (k) { return s.kinds[k]; }).map(function (k) {
           return (fmtSize(s.kinds[k]) || "0 MB") + " " + names[k];
         });
@@ -1747,6 +1748,19 @@ _TOOLS_HTML = """<!DOCTYPE html>
           by.style.marginBottom = "6px";
           box.appendChild(by);
         }
+      }
+      if ((s.drives || []).length > 1) {
+        s.drives.forEach(function (d) {
+          var kinds = Object.keys(names).filter(function (k) { return d.kinds && d.kinds[k]; }).map(function (k) {
+            return (fmtSize(d.kinds[k]) || "0 MB") + " " + names[k];
+          });
+          var row = document.createElement("div");
+          row.textContent = d.name + " (" + d.path + "): " + (fmtSize(d.used || 0) || "0 MB") + " of novels" +
+            (d.free != null ? " · " + (fmtSize(d.free) || "0 MB") + " free of " + fmtSize(d.disk_total) : " · not plugged in now") +
+            (kinds.length ? " · " + kinds.join(", ") : "");
+          box.appendChild(row);
+        });
+        box.lastChild.style.marginBottom = "6px";
       }
       (s.largest || []).slice(0, 8).forEach(function (n) {
         var d = document.createElement("div");
