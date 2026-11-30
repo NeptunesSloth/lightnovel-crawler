@@ -60,7 +60,10 @@ class FakeYoutubeDL:
 class WhatAPagePlaysTests(unittest.TestCase):
     def setUp(self) -> None:
         any_video._probed.clear()
-        patcher = patch("yt_dlp.YoutubeDL", FakeYoutubeDL)
+        import yt_dlp
+
+        # by the package's own attribute: "yt_dlp.YoutubeDL" is a module's name too
+        patcher = patch.object(yt_dlp, "YoutubeDL", FakeYoutubeDL)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -80,14 +83,14 @@ class WhatAPagePlaysTests(unittest.TestCase):
 
     def test_a_page_that_plays_nothing_is_none_and_is_not_asked_twice(self) -> None:
         self.assertIsNone(any_video.probe("https://x.example/words"))
-        with patch("yt_dlp.YoutubeDL", side_effect=AssertionError("asked again")):
+        with patch.object(FakeYoutubeDL, "extract_info", side_effect=AssertionError("asked again")):
             self.assertIsNone(any_video.probe("https://x.example/words"))
 
     def test_a_site_that_refused_is_told_from_a_page_that_plays_nothing(self) -> None:
         refused = RuntimeError(
             "ERROR: [site] x: HTTP Error 429: Too many requests (caused by <HTTPError>)"
         )
-        with patch("yt_dlp.YoutubeDL.extract_info", side_effect=refused):
+        with patch.object(FakeYoutubeDL, "extract_info", side_effect=refused):
             self.assertIsNone(any_video.probe("https://x.example/busy"))
         self.assertEqual(
             any_video.why_not("https://x.example/busy"),
