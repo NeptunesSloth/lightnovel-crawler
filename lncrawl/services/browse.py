@@ -5,16 +5,41 @@ episode it has, then download all of it or only the ones ticked. Looking adds
 nothing to the library; a series is added when something of it is asked for.
 """
 
-from typing import Any, Dict, List, Optional
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 import sqlmodel as sq
 
 from ..context import ctx
 from ..core import Novel as CrawlerNovel
+from ..core.request_budget import CrawlTimeoutError, request_budget
 from ..dao import Chapter, User
+from ..exceptions import AbortedException
 
 KINDS = ("anime", "manga", "novels")
+
+# A search, a list or a series' details given up on after this long, saying why.
+# The site's requests share its turns with any download from it, so a site
+# that is downloading can make these wait: unbounded, the screen said
+# "Searching…" for good.
+LOOK_LIMIT = 60
+
+
+@contextmanager
+def _limited(what: str, domain: str) -> Iterator[None]:
+    try:
+        with request_budget(None, seconds=LOOK_LIMIT, label=what, wall=LOOK_LIMIT):
+            yield
+    except (CrawlTimeoutError, AbortedException) as error:
+        raise ValueError(
+            f"{domain} did not answer within {LOOK_LIMIT} seconds. It may be slow or down, or "
+            "busy with your downloads from it (they share its turns): try again in a moment, "
+            "or pause those downloads."
+        ) from error
+
+
 RESULTS_MOST = 60
 
 
@@ -27,17 +52,23 @@ def _kind(crawler: Any) -> str:
 def sites() -> List[Dict[str, Any]]:
     """The sites that can be searched, anime first, then manga, then novels."""
     found: List[Dict[str, Any]] = []
+    seen = set()  # a site answering at several addresses is listed once
     for source in ctx.sources.list(can_search=True):
         try:
             crawler = ctx.sources.get_crawler(source.domain)
         except Exception:
             continue
+        if crawler in seen:
+            continue
+        seen.add(crawler)
         found.append(
             {
                 "domain": source.domain,
                 "url": source.url,
                 "kind": _kind(crawler),
                 "ranks": bool(getattr(crawler, "can_rank", False)),
+                "browses": bool(getattr(crawler, "can_browse", False)),
+                "list": str(getattr(crawler, "browse_label", "popular")),
             }
         )
     found.sort(key=lambda site: (KINDS.index(site["kind"]), site["domain"]))
@@ -58,12 +89,39 @@ def _have(url: str) -> Optional[Dict[str, Any]]:
     return {"id": novel.id, "downloaded": sorted(done)}
 
 
+def popular(user_id: str, site: str, page: int = 1) -> List[Dict[str, Any]]:
+    """A page of what is popular on the site, marked where it is in the library already."""
+    domain = ctx.sources.get_domain(site if "://" in site else f"https://{site}/")
+    source = ctx.sources.get_source(domain)
+    with _limited("Reading the site's list", domain):
+        with ctx.crawler.prepare_crawler(user_id, source.url) as crawler:
+            if not getattr(crawler, "can_browse", False):
+                raise ValueError(f"{domain} has no list of what is popular: search it by title")
+            items = crawler.browse(max(1, int(page)))
+    found: List[Dict[str, Any]] = []
+    for item in items:
+        url = str(item.get("url") or "")
+        if not url:
+            continue
+        found.append(
+            {
+                "title": str(item.get("title") or url),
+                "url": url,
+                "info": str(item.get("info") or ""),
+                "cover": str(item.get("cover") or ""),
+                "in_library": ctx.novels.find_by_url(url) is not None,
+            }
+        )
+    return found
+
+
 def search(user_id: str, site: str, query: str) -> List[Dict[str, Any]]:
     query = (query or "").strip()
     if not query:
         raise ValueError("Type something to search for")
     domain = ctx.sources.get_domain(site if "://" in site else f"https://{site}/")
-    results = ctx.crawler.search_novel(user_id=user_id, query=query, domain=domain)
+    with _limited("Searching the site", domain):
+        results = ctx.crawler.search_novel(user_id=user_id, query=query, domain=domain)
     found: List[Dict[str, Any]] = []
     for result in list(results)[:RESULTS_MOST]:
         have = ctx.novels.find_by_url(result.url)
@@ -122,10 +180,11 @@ def look(user_id: str, url: str) -> Dict[str, Any]:
     url = (url or "").strip()
     if not url.lower().startswith(("http://", "https://")):
         raise ValueError("That is not a link (it starts with https://)")
-    with ctx.crawler.prepare_crawler(user_id, url) as crawler:
-        model = CrawlerNovel(url=url)
-        crawler.read_novel(model)
-        kind = _kind(crawler)
+    with _limited("Reading the series", urlsplit(url).netloc):
+        with ctx.crawler.prepare_crawler(user_id, url) as crawler:
+            model = CrawlerNovel(url=url)
+            crawler.read_novel(model)
+            kind = _kind(crawler)
     if not model.title:
         raise ValueError("The site shows no series at that link")
     synopsis = BeautifulSoup(model.synopsis or "", "html.parser").get_text(" ", strip=True)

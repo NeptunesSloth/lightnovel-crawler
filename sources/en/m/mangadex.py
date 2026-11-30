@@ -49,6 +49,38 @@ class MangaDexCrawler(LegacyCrawler):
         self.init_executor(ratelimit=3)
 
     can_rank = True
+    can_browse = True
+    browse_label = "most followed"
+
+    def browse(self, page: int = 1):
+        offset = (max(1, int(page)) - 1) * 30
+        data = self.get_json(
+            f"{API}/manga?limit=30&offset={offset}&order[followedCount]=desc&{RATINGS}"
+            "&includes[]=cover_art",
+            headers=API_HEADERS,
+        )
+        found = []
+        for manga in data.get("data") or []:
+            attrs = manga.get("attributes") or {}
+            cover = next(
+                (
+                    (rel.get("attributes") or {}).get("fileName")
+                    for rel in manga.get("relationships") or []
+                    if rel.get("type") == "cover_art"
+                ),
+                None,
+            )
+            found.append(
+                {
+                    "title": _pick_title(attrs) or manga["id"],
+                    "url": f"https://mangadex.org/title/{manga['id']}",
+                    "info": " · ".join(
+                        str(x) for x in [attrs.get("year"), attrs.get("status")] if x
+                    ),
+                    "cover": f"{UPLOADS}/covers/{manga['id']}/{cover}.256.jpg" if cover else "",
+                }
+            )
+        return found
 
     def popular(self):
         """Manga by how many follow them on MangaDex, most first (the API stops at 10,000)."""

@@ -33,6 +33,8 @@ def _plain(value: Any) -> Any:
 class KickAssAnimeCrawler(LegacyCrawler):
     has_video = True
     can_search = True
+    can_browse = True
+    browse_label = "all-time popular"
     base_url = ["https://kaa.lt/", "https://kaa.to/"]
 
     def initialize(self) -> None:
@@ -63,6 +65,27 @@ class KickAssAnimeCrawler(LegacyCrawler):
             )
         return results
 
+    def browse(self, page: int = 1):
+        home = self._home()
+        data = self.get_json(f"{home}/api/show/popular?page={max(1, int(page))}")
+        if page > int(data.get("page_count") or 1):
+            return []
+        found = []
+        for show in data.get("result") or []:
+            if not show.get("slug"):
+                continue
+            poster = (show.get("poster") or {}).get("hq")
+            facts = [str(show.get("year") or ""), str(show.get("type") or "").upper()]
+            found.append(
+                {
+                    "title": show.get("title_en") or show.get("title") or show["slug"],
+                    "url": f"{home}/{show['slug']}",
+                    "info": " · ".join(fact for fact in facts if fact) or "Anime",
+                    "cover": f"{home}/image/poster/{poster}.webp" if poster else "",
+                }
+            )
+        return found
+
     def read_novel_info(self):
         match = re.search(r"//[^/]+/([a-z0-9-]+)", self.novel_url)
         if not match:
@@ -77,7 +100,8 @@ class KickAssAnimeCrawler(LegacyCrawler):
         if poster:
             self.novel_cover = f"{home}/image/poster/{poster}.webp"
         self.novel_synopsis = show.get("synopsis") or ""
-        self.novel_tags = list(dict.fromkeys(["Anime"] + list(show.get("genres") or [])))
+        kind = ["Movie"] if str(show.get("type") or "").lower() == "movie" else []
+        self.novel_tags = list(dict.fromkeys(["Anime"] + kind + list(show.get("genres") or [])))
         self.novel_status = _STATUS.get(str(show.get("status") or ""))
         if show.get("title") and show.get("title") != self.novel_title:
             self.novel_alt_titles = [show["title"]]

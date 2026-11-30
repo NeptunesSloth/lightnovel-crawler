@@ -993,6 +993,9 @@ class ExportSourceHandler(BaseHandler):
         resume = bool(self.job.extra.get("resume", True))
         until_done = bool(self.job.extra.get("until_done", False))
         library_only = bool(self.job.extra.get("library_only", False))
+        # read each novel's chapter list again before filling it (new chapters)
+        refresh_lists = bool(self.job.extra.get("refresh_lists", False))
+        self._refreshed: Set[str] = set()
         # Only the zip is wanted: a novel this export adds to the library is
         # taken out again once its e-book is made. One that was there already
         # is somebody's, and stays.
@@ -1407,7 +1410,9 @@ class ExportSourceHandler(BaseHandler):
                         self.pace.report,
                         build=not library_only,
                         images_unpaced=images_unpaced,
+                        refresh=refresh_lists and novel_url not in self._refreshed,
                     )
+                    self._refreshed.add(novel_url)
                 except ExportStalledError:
                     with book:
                         active.pop(lane, None)
@@ -2033,6 +2038,7 @@ def _download_novel(
     on_result: Optional[Callable[..., None]] = None,
     build: bool = True,
     images_unpaced: bool = False,
+    refresh: bool = False,
 ) -> NovelResult:
     """Download a novel and build its ebook.
 
@@ -2061,7 +2067,9 @@ def _download_novel(
     # second, four novels at once "loading their chapter list" for minutes
     # with their chapters already here.
     novel = ctx.novels.find_by_url(novel_url)
-    if novel is None or not ctx.chapters.list_ids(novel_id=novel.id):
+    # ``refresh``: its chapter list is read again, for chapters the site added
+    # since (the daily check for new chapters); once per novel per download
+    if refresh or novel is None or not ctx.chapters.list_ids(novel_id=novel.id):
         novel = ctx.crawler.fetch_novel(user_id, novel_url, signal=signal, custom=crawler)
 
     # (a manga and a novel of one title are different things to have)

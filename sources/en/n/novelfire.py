@@ -133,9 +133,35 @@ class NovelFireCrawler(LegacyCrawler):
     has_manga = False
     can_search = True
     can_rank = True
+    can_browse = True
+    browse_label = "most popular"
 
     def initialize(self) -> None:
         self.init_executor(workers=self.workers, ratelimit=3)
+
+    def browse(self, page: int = 1):
+        soup = self.get_soup(
+            f"https://novelfire.net/genre-all/sort-popular/status-all/all-novel?page={max(1, int(page))}"
+        )
+        found = []
+        for item in soup.select("li.novel-item"):
+            a = item.select_one('a[href*="/book/"]')
+            if not a:
+                continue
+            picture = item.select_one("img[data-src], img[src]")
+            source = (picture.get("data-src") or picture.get("src") or "") if picture else ""
+            stats = item.select_one(".novel-stats")
+            found.append(
+                {
+                    "title": a.get("title") or a.get_text(" ", strip=True),
+                    "url": self.absolute_url(a["href"]),
+                    "info": stats.get_text(" ", strip=True) if stats else "",
+                    "cover": self.absolute_url(source)
+                    if source and not source.startswith("data:")
+                    else "",
+                }
+            )
+        return found
 
     def popular(self):
         """Every novel on the site, most popular first (its "popular" listing, 24 a page)."""

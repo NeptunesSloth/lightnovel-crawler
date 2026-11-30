@@ -24,6 +24,8 @@ class WeebCentralCrawler(LegacyCrawler):
     has_manga = True
     can_search = True
     can_rank = True
+    can_browse = True
+    browse_label = "most popular"
     base_url = ["https://weebcentral.com/"]
 
     def popular(self):
@@ -47,6 +49,29 @@ class WeebCentralCrawler(LegacyCrawler):
             if not fresh:
                 return  # past the last page
             yield from fresh
+
+    def browse(self, page: int = 1):
+        soup = self.get_soup(
+            "https://weebcentral.com/search/data?limit=32&offset=%d&sort=Popularity"
+            "&order=Descending&official=Any&anime=Any&adult=Any&display_mode=Full+Display"
+            % ((max(1, int(page)) - 1) * 32)
+        )
+        found, seen = [], set()
+        for a in soup.select("a[href*='/series/']"):
+            href = a["href"].split("?")[0]
+            picture = a.select_one("img[alt]")
+            if not re.search(r"/series/" + ULID, href) or href in seen or not picture:
+                continue
+            seen.add(href)
+            found.append(
+                {
+                    "title": picture["alt"].replace(" cover", "").strip(),
+                    "url": self.absolute_url(href),
+                    "info": "",
+                    "cover": picture.get("src") or "",
+                }
+            )
+        return found
 
     def search_novel(self, query):
         soup = self.get_soup(search_url % quote_plus(query))

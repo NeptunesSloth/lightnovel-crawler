@@ -20,6 +20,8 @@ class NatoMangaCrawler(LegacyCrawler):
     has_manga = True
     can_search = True
     can_rank = True
+    can_browse = True
+    browse_label = "hot right now"
     base_url = [
         "https://www.natomanga.com/",
         "https://www.mangakakalot.gg/",
@@ -58,6 +60,27 @@ class NatoMangaCrawler(LegacyCrawler):
             if not fresh:
                 return  # past the last page
             yield from fresh
+
+    def browse(self, page: int = 1):
+        home = self._home(getattr(self, "home_url", "") or self.base_url[0])
+        soup = self.get_soup(f"{home}/manga-list/hot-manga?page={max(1, int(page))}")
+        found = []
+        for item in soup.select(".list-comic-item-wrap"):
+            a = item.select_one("h3 a[href*='/manga/']") or item.select_one("a[href*='/manga/']")
+            if not a:
+                continue
+            picture = item.select_one("img")
+            source = (picture.get("data-src") or picture.get("src") or "") if picture else ""
+            latest = item.select_one(".list-story-item-wrap-chapter")
+            found.append(
+                {
+                    "title": a.get("title") or a.get_text(" ", strip=True),
+                    "url": a["href"].split("?")[0],
+                    "info": latest.get_text(" ", strip=True) if latest else "",
+                    "cover": source if source.startswith("http") else "",
+                }
+            )
+        return found
 
     def search_novel(self, query):
         words = re.sub(r"[^a-z0-9]+", "_", query.lower()).strip("_")
