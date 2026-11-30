@@ -127,3 +127,27 @@ class BrowseTests(unittest.TestCase):
             self.assertEqual(browse.cover("u", "s.example", "https://s.example/c.jpg"), picture())
             with self.assertRaises(ValueError):  # a page in a picture's place
                 browse.cover("u", "s.example", "https://s.example/page")
+
+
+class BrowseLimitTests(unittest.TestCase):
+    def test_a_search_that_waits_too_long_is_given_up_on_saying_why(self) -> None:
+        from lncrawl.core.request_budget import current_budget
+        from lncrawl.services import browse
+
+        def slow(**kwargs: Any) -> list:
+            budget = current_budget()
+            assert budget is not None  # the search runs inside a time limit
+            with budget.paused():  # waiting for the site's turn, as behind a download
+                while not budget.is_set():
+                    pass
+            budget.remaining()  # raises: the limit is reached
+            return []
+
+        ctx = SimpleNamespace(
+            sources=SimpleNamespace(get_domain=lambda url: "site.example"),
+            crawler=SimpleNamespace(search_novel=slow),
+        )
+        with patch.object(browse, "ctx", ctx), patch.object(browse, "LOOK_LIMIT", 0.2):
+            with self.assertRaises(ValueError) as raised:
+                browse.search("u", "site.example", "black clover")
+        self.assertIn("did not answer within", str(raised.exception))
