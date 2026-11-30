@@ -5,7 +5,7 @@ import sqlite3
 from tempfile import NamedTemporaryFile
 from threading import Event
 import time
-from typing import Any, Callable, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Union
 import zipfile
 
 from fastapi import APIRouter, Body, Query, Security
@@ -250,7 +250,7 @@ def stop_library_zip() -> Dict[str, Any]:
 
 @router.get("/library/zip/file", summary="Download the library ZIP last made in the data folder")
 def library_zip_file(
-    part: int = Query(default=1, ge=1, description="Which part, of a library made in parts"),
+    part: Annotated[int, Query(ge=1, description="Which part, of a library made in parts")] = 1,
 ) -> FileResponse:
     status = ctx.library_zip.status()
     # the parts finished are there to fetch even when a later one stopped or failed
