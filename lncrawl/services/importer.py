@@ -32,9 +32,11 @@ from pathlib import Path
 import posixpath
 import re
 import shutil
-from tempfile import TemporaryDirectory
+import tempfile
 from threading import Event
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
+import time
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple, Union
+import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -61,6 +63,12 @@ CBZ_ABOUT = "lncrawl.json"  # see binder/cbz.py
 # Guard against an archive that expands far beyond its size. A manga EPUB or CBZ
 # can run to gigabytes, so this matches the largest upload accepted.
 MAX_MEMBER_BYTES = 8 * 1024 * 1024 * 1024
+
+# Windows refuses a write for a moment while another program has the file (an
+# antivirus scan of a new file, the search indexer): the working copy of a big
+# book is tried this many times in a folder, a little longer apart each time.
+SPOOL_TRIES = 3
+SPOOL_WAIT = 0.5
 
 # A member above this is copied to a temporary file and read from there rather
 # than held in memory whole.
@@ -185,6 +193,7 @@ FAIL_MEANINGS: Dict[str, str] = {
     "BadZipFile": "damaged, or not the e-book its name says it is",
     "OperationalError": "the library's database was busy or could not be written",
     "PermissionError": "Windows would not let the app write it (in use, or no access)",
+    "SpoolError": "too big to read in memory, and its working copy could not be made",
     "VideoNotStored": "a series some of whose episodes' videos could not be copied in "
     "(import the ZIP again once the drive has room)",
     "OSError": "could not be read or written on the drive (full, unplugged, or a path too long)",
@@ -254,9 +263,7 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
     if isinstance(opener, io.BytesIO):
         opener.seek(0)
 
-    spool_root = ctx.files.resolve("imports")
-    spool_root.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(opener) as zf, TemporaryDirectory(dir=spool_root) as spool_dir:
+    with zipfile.ZipFile(opener) as zf, _Spool(ctx.files.resolve("imports")) as spool:
         members = [info for info in zf.infolist() if _is_book_member(info)]
         # anime and films: a folder each, known by the file that says what it is
         series: Dict[str, List[zipfile.ZipInfo]] = {}
@@ -294,20 +301,26 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
             member_fmt = format_of(member)
             if not member_fmt:
                 continue
-            if info.file_size > MAX_MEMBER_BYTES:
+            # Past the limit only when packed small: a book stored as it is
+            # (as this app's own library ZIP stores them) is no bigger than
+            # the archive it is in, and a One Piece of 9 GB is a real book.
+            packed = info.compress_type != zipfile.ZIP_STORED
+            if info.file_size > MAX_MEMBER_BYTES and packed:
                 logger.warning(f"Skipping {info.filename}: too large to be an ebook")
                 stats.fail("TooLarge", info.filename)
                 continue
             payload: Payload
             try:
                 if info.file_size > SPOOL_BYTES:
-                    payload = Path(spool_dir) / f"{index}-{safe_filename(member)}"
-                    with zf.open(info) as src, payload.open("wb") as dst:
-                        shutil.copyfileobj(src, dst, 1024 * 1024)
+                    payload = spool.copy(zf, info, index, signal)
                 else:
                     payload = zf.read(info)
+            except AbortedException:
+                raise
             except Exception as e:
-                logger.warning(f"Could not read {info.filename}: {e}")
+                # with where it happened: "Permission denied" alone, 936 times
+                # over, did not say whether the ZIP or the library refused
+                logger.warning(f"Could not read {info.filename}: {e}", exc_info=True)
                 stats.fail(type(e).__name__, info.filename, str(e))
                 continue
             yield member, payload, member_fmt
@@ -315,6 +328,111 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                 payload.unlink(missing_ok=True)
         stats.size_read += stats.size_now
         stats.size_now = 0
+
+
+class SpoolError(OSError):
+    """A big book's working copy could not be made; says which step failed, and where."""
+
+    reading = False  # the archive would not be read: no other folder mends that
+
+
+class _Spool:
+    """Working copies of the big books of an archive, one at a time.
+
+    In a folder of the library's ``imports`` made the plain way. It used to be
+    made by ``tempfile``, which on Windows gives the folder access rules of its
+    own (for this user alone), under the book's own name: every book over
+    SPOOL_BYTES of a 240 GB library ZIP then failed with "Permission denied"
+    (936 of 946), while the small ones, read in memory, came in. A copy is now
+    named plainly (no ``.epub`` or ``.cbz`` for a scanner to open as an
+    archive while it is written), tried again when Windows refuses, and made
+    in the system's temporary folder when the library's will not take it.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.name = f"spool-{uuid.uuid4().hex[:12]}"
+        self.made: List[Path] = []
+        # times running each folder has refused: one that keeps refusing is
+        # tried once a book, with no waiting, or 936 books wait 45 minutes
+        self.refused: Dict[Path, int] = {}
+
+    def __enter__(self) -> "_Spool":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        for folder in self.made:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _folders(self, size: int) -> Iterator[Path]:
+        yield self.root / self.name
+        # the system's temporary folder, when it has the room: it is on the
+        # system drive, which a library is moved off for being full
+        elsewhere = Path(tempfile.gettempdir())
+        try:
+            if shutil.disk_usage(elsewhere).free > size + 1024 * 1024 * 1024:
+                yield elsewhere / f"lncrawl-{self.name}"
+        except OSError:
+            pass
+
+    def copy(self, zf: zipfile.ZipFile, info: zipfile.ZipInfo, index: int, signal: Event) -> Path:
+        """Copy a member out to a file of its own; SpoolError says what refused."""
+        problem: Optional[SpoolError] = None
+        for folder in self._folders(info.file_size):
+            tries = SPOOL_TRIES if self.refused.get(folder, 0) < 2 else 1
+            for attempt in range(tries):
+                if attempt:
+                    time.sleep(SPOOL_WAIT * attempt)
+                try:
+                    copied = self._copy_to(zf, info, folder / f"{index}.book", signal)
+                    self.refused[folder] = 0
+                    return copied
+                except SpoolError as error:
+                    problem = error
+                    if error.reading:
+                        raise
+            self.refused[folder] = self.refused.get(folder, 0) + 1
+        assert problem is not None
+        raise problem
+
+    def _copy_to(
+        self, zf: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path, signal: Event
+    ) -> Path:
+        step = f"making the folder {target.parent}"
+        reading = False
+        try:
+            if target.parent not in self.made:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                self.made.append(target.parent)
+            with zf.open(info) as src:
+                step = f"making a working copy of it in {target.parent}"
+                with target.open("wb") as dst:
+                    while True:
+                        if signal.is_set():
+                            raise AbortedException()
+                        reading = True
+                        chunk = src.read(1024 * 1024)
+                        reading = False
+                        if not chunk:
+                            break
+                        step = f"writing a working copy of it in {target.parent}"
+                        dst.write(chunk)
+                    step = f"finishing a working copy of it in {target.parent}"
+            return target
+        except OSError as error:
+            try:
+                target.unlink(missing_ok=True)
+            except OSError:
+                pass
+            failed = SpoolError(f"{error} while {'reading it from the ZIP' if reading else step}")
+            failed.reading = reading
+            raise failed from error
+        except BaseException:
+            try:
+                target.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
 
 def _is_book_member(info: zipfile.ZipInfo) -> bool:

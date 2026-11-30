@@ -47,3 +47,64 @@ class ImportReasonsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BigBookTests(unittest.TestCase):
+    """A book too big to read in memory is copied out of the archive to be read."""
+
+    def setUp(self) -> None:
+        fixture = test_novel_repair.NovelRepairTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.ctx = fixture.ctx
+        fixture.stack.enter_context(patch.object(importer, "ctx", self.ctx))
+        fixture.stack.enter_context(patch.object(importer, "SPOOL_BYTES", 1000))
+        fixture.stack.enter_context(patch.object(importer, "SPOOL_WAIT", 0))
+        self.root = Path(self.ctx.config.app.app_dir)
+        self.archive = self.root / "library.zip"
+        with zipfile.ZipFile(self.archive, "w", zipfile.ZIP_STORED) as archive:
+            archive.writestr("books/Big One.txt", "Chapter 1\n\n" + "story " * 2000)
+            archive.writestr("books/Big Two.txt", "Chapter 1\n\n" + "tale " * 2000)
+            archive.writestr("books/Small.txt", "Chapter 1\n\nshort")
+
+    def refuse_writes_under(self, *folders: Path):
+        """Windows refusing every write into these folders, as it did the library's."""
+        opened = Path.open
+
+        def refusing(path: Path, mode: str = "r", *args, **kwargs):
+            if "w" in mode and any(folder in path.parents for folder in folders):
+                raise PermissionError(13, "Permission denied")
+            return opened(path, mode, *args, **kwargs)
+
+        return patch.object(Path, "open", refusing)
+
+    def test_big_books_come_in_and_their_working_copies_are_cleared_away(self) -> None:
+        stats = importer.import_archive(self.archive, "library.zip")
+        self.assertEqual((stats.novels, stats.failed), (3, 0))
+        self.assertEqual(list((self.root / "imports").glob("spool-*")), [])
+
+    def test_when_the_library_refuses_the_copy_it_is_made_in_the_systems_temp_folder(self) -> None:
+        with self.refuse_writes_under(self.root / "imports"):
+            stats = importer.import_archive(self.archive, "library.zip")
+        self.assertEqual((stats.novels, stats.failed, stats.reasons), (3, 0, {}))
+
+    def test_refused_everywhere_it_says_which_step_and_where(self) -> None:
+        import tempfile
+
+        with self.refuse_writes_under(self.root / "imports", Path(tempfile.gettempdir())):
+            stats = importer.import_archive(self.archive, "library.zip")
+        self.assertEqual((stats.novels, stats.failed), (1, 2))  # the small one is read in memory
+        (report,) = stats.fail_report()
+        self.assertEqual(report["reason"], "SpoolError")
+        self.assertIn("Permission denied while making a working copy of it in", report["said"])
+        self.assertEqual(report["examples"], ["books/Big One.txt", "books/Big Two.txt"])
+
+    def test_a_book_stored_as_it_is_is_never_too_large_but_one_packed_small_is(self) -> None:
+        packed = self.root / "packed.zip"
+        with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("books/Bomb.txt", "0" * 50_000)
+        with patch.object(importer, "MAX_MEMBER_BYTES", 5000):
+            stored = importer.import_archive(self.archive, "library.zip")
+            refused = importer.import_archive(packed, "packed.zip")
+        self.assertEqual((stored.novels, stored.failed), (3, 0))
+        self.assertEqual(refused.reasons, {"TooLarge": 1})
