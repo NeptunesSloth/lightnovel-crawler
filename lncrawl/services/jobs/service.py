@@ -21,6 +21,7 @@ from ...dao import (
 )
 from ...exceptions import ServerErrors
 from ...server.models import Paginated
+from ...utils.db_busy import while_busy
 from ...utils.time_utils import current_timestamp
 from ...utils.wakeup import ring_for
 from .utils import select_ancestors, select_descendants
@@ -1337,6 +1338,26 @@ class JobService:
         depends_on: Optional[str] = None,
         job_id: Optional[str] = None,
     ) -> Job:
+        # A click that starts a job is not answered "Internal Server Error"
+        # because something else was writing to the library for a while.
+        job = while_busy(
+            lambda: self._create_once(user, type, data, parent_id, depends_on, job_id),
+            f"creating a job ({type.name})",
+        )
+        ring_for(type == JobType.ARTIFACT)
+        if parent_id is None:
+            ctx.activity.record(user.id, ActivityType.REQUEST, job.id)
+        return job
+
+    def _create_once(
+        self,
+        user: User,
+        type: JobType,
+        data: dict,
+        parent_id: Optional[str],
+        depends_on: Optional[str],
+        job_id: Optional[str],
+    ) -> Job:
         with ctx.db.session() as sess:
             if parent_id is None and job_id is None and data:
                 # Asked for twice (a double click, the page opened again): the
@@ -1369,10 +1390,6 @@ class JobService:
 
             sess.commit()
             sess.refresh(job)
-
-        ring_for(type == JobType.ARTIFACT)
-        if parent_id is None:
-            ctx.activity.record(user.id, ActivityType.REQUEST, job.id)
         return job
 
     def _pending(

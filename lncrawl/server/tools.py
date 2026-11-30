@@ -967,7 +967,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
           var detail = msg
             ? (extra && extra !== msg ? msg + " (" + extra + ")" : msg)
             : (extra || text || res.statusText);
-          throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+          var failure = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+          failure.status = res.status;  // 503: the library is busy, worth asking again
+          throw failure;
         }
         return data;
       });
@@ -2305,14 +2307,26 @@ _TOOLS_HTML = """<!DOCTYPE html>
   });
   // Import a file where it is on this computer: nothing uploaded or copied.
   var IMPORTABLE = ".zip,.epub,.cbz,.pdf,.docx,.mobi,.azw3,.fb2,.rtf,.txt";
-  function importLocal(path, size) {
+  // The library's database takes one writer at a time: while another task is
+  // writing (a download, a clean-up after starting) the import is asked for
+  // again by itself, for a few minutes, before anyone is told to.
+  var BUSY_TRIES = 12;
+  function importLocal(path, size, tried) {
     var name = path.split(BS).join("/").split("/").pop();
+    tried = tried || 0;
     api("/admin/import-file", { method: "POST", body: JSON.stringify({ path: path }) })
       .then(function (job) {
         log("Importing " + name + " (" + fmtSize(size) + ") from where it is…", "log-info");
         pollImport(job.id, name, 0);
       })
-      .catch(function (e) { log("Could not import " + name + ": " + e.message, "log-err"); });
+      .catch(function (e) {
+        if (e.status === 503 && tried < BUSY_TRIES) {
+          if (!tried) log("The library is busy with another task. " + name + " will start by itself when it is free…", "log-info");
+          setTimeout(function () { importLocal(path, size, tried + 1); }, 20000);
+          return;
+        }
+        log("Could not import " + name + ": " + e.message, "log-err");
+      });
   }
   function chooseLocalFile(note) {
     if (!requireAuth()) return;
