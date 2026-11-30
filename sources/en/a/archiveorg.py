@@ -63,6 +63,41 @@ def videos_of(files: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [best[work] for work in sorted(best, key=_natural)]
 
 
+def _length(file: Dict[str, Any]) -> float:
+    try:
+        return float(file.get("length") or 0)
+    except ValueError:
+        return 0.0
+
+
+def the_film(files: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The one video of a film's item: the longest, in its best copy.
+
+    A film's item often holds more than the film: a DVD rip's menus and
+    extras, a trailer, an upscaled copy. Listed as episodes, they made it a
+    "show". Of the copies near the longest, the best to keep wins.
+    """
+    videos = [f for f in files if str(f.get("name") or "").lower().endswith(".mp4")]
+    if not videos:
+        return []
+    longest = max(_length(f) for f in videos)
+    if not longest:
+        return [max(videos, key=lambda f: int(f.get("size") or 0))]
+    near = [f for f in videos if _length(f) >= 0.95 * longest]
+    return [min(near, key=lambda f: (_rank(f), int(f.get("size") or 0)))]
+
+
+def is_show(about: Dict[str, Any]) -> bool:
+    """Whether the Archive files this item as television, not as a film."""
+    collections = about.get("collection") or []
+    if isinstance(collections, str):
+        collections = [collections]
+    subjects = _text(about.get("subject")).lower()
+    return any("tv" in str(c).lower() or "television" in str(c).lower() for c in collections) or (
+        bool(re.search(r"\b(tv|television|episodes?|series)\b", subjects))
+    )
+
+
 def _text(value: Any) -> str:
     if isinstance(value, list):
         value = " ".join(str(item) for item in value)
@@ -128,7 +163,9 @@ class InternetArchiveCrawler(LegacyCrawler):
         identifier = match.group(1)
         data = self.get_json(f"{HOME}/metadata/{quote(identifier)}")
         about = data.get("metadata") or {}
-        videos = videos_of(data.get("files") or [])
+        files = data.get("files") or []
+        show = is_show(about)
+        videos = videos_of(files) if show else the_film(files)
         if not videos:
             raise ValueError("This Internet Archive item has no video to download")
 
@@ -144,7 +181,7 @@ class InternetArchiveCrawler(LegacyCrawler):
         subjects = about.get("subject") or []
         if isinstance(subjects, str):
             subjects = re.split(r"[;,]", subjects)
-        kind = "Movie" if len(videos) == 1 else "TV Show"
+        kind = "TV Show" if show else "Movie"
         tags = [kind] + [str(tag).strip().title() for tag in subjects if str(tag).strip()]
         self.novel_tags = list(dict.fromkeys(tags))[:20]
         self.novel_status = "Completed"
