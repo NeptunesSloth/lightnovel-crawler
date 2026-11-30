@@ -185,6 +185,8 @@ FAIL_MEANINGS: Dict[str, str] = {
     "BadZipFile": "damaged, or not the e-book its name says it is",
     "OperationalError": "the library's database was busy or could not be written",
     "PermissionError": "Windows would not let the app write it (in use, or no access)",
+    "VideoNotStored": "a series some of whose episodes' videos could not be copied in "
+    "(import the ZIP again once the drive has room)",
     "OSError": "could not be read or written on the drive (full, unplugged, or a path too long)",
 }
 
@@ -1165,7 +1167,7 @@ def import_series(member: str, series: SeriesInZip, stats: ImportStats, signal: 
     except (KeyError, ValueError, OSError):
         manifest = None
     if not isinstance(manifest, dict) or manifest.get("format") != SERIES_FORMAT:
-        stats.fail("Unreadable or empty")
+        stats.fail("Unreadable or empty", member)
         return
 
     def text(key: str) -> Optional[str]:
@@ -1201,7 +1203,7 @@ def import_series(member: str, series: SeriesInZip, stats: ImportStats, signal: 
         )
         addresses[serial] = str(episode.get("url") or "")
     if not any(chapter.body for chapter in book.chapters):
-        stats.fail("Unreadable or empty")
+        stats.fail("Unreadable or empty", member)
         return
 
     novel, created = _upsert_novel(book, member)
@@ -1255,7 +1257,7 @@ def import_series(member: str, series: SeriesInZip, stats: ImportStats, signal: 
     book.chapters = [chapter for chapter in carried if chapter.serial in here]
     stats.chapters += _write_chapters(novel, book, rows, signal)
     if len(book.chapters) < len(carried):
-        stats.fail("VideoNotStored")
+        stats.fail("VideoNotStored", member)
     stats.attached += 1
     if created:
         stats.novels += 1
