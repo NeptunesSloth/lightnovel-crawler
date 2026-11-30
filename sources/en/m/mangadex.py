@@ -50,6 +50,7 @@ class MangaDexCrawler(LegacyCrawler):
 
     can_rank = True
     can_browse = True
+    browse_label = "most followed"
 
     def browse(self, page: int = 1):
         offset = (max(1, int(page)) - 1) * 30

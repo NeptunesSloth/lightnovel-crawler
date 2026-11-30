@@ -108,6 +108,8 @@ class Crawler(ABC):
     can_rank = False
     # shows a page of what is popular on the site, with titles and covers (see `browse`)
     can_browse = False
+    # what that list is, in a few words ("all-time popular", "popular today")
+    browse_label = "popular"
 
     chapters_per_volume = 100
     auto_generate_cover = True

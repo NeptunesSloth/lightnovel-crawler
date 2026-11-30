@@ -25,6 +25,7 @@ class WeebCentralCrawler(LegacyCrawler):
     can_search = True
     can_rank = True
     can_browse = True
+    browse_label = "most popular"
     base_url = ["https://weebcentral.com/"]
 
     def popular(self):

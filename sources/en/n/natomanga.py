@@ -21,6 +21,7 @@ class NatoMangaCrawler(LegacyCrawler):
     can_search = True
     can_rank = True
     can_browse = True
+    browse_label = "hot right now"
     base_url = [
         "https://www.natomanga.com/",
         "https://www.mangakakalot.gg/",

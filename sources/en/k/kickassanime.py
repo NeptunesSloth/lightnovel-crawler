@@ -34,6 +34,7 @@ class KickAssAnimeCrawler(LegacyCrawler):
     has_video = True
     can_search = True
     can_browse = True
+    browse_label = "all-time popular"
     base_url = ["https://kaa.lt/", "https://kaa.to/"]
 
     def initialize(self) -> None:

@@ -27,11 +27,15 @@ def _kind(crawler: Any) -> str:
 def sites() -> List[Dict[str, Any]]:
     """The sites that can be searched, anime first, then manga, then novels."""
     found: List[Dict[str, Any]] = []
+    seen = set()  # a site answering at several addresses is listed once
     for source in ctx.sources.list(can_search=True):
         try:
             crawler = ctx.sources.get_crawler(source.domain)
         except Exception:
             continue
+        if crawler in seen:
+            continue
+        seen.add(crawler)
         found.append(
             {
                 "domain": source.domain,
@@ -39,6 +43,7 @@ def sites() -> List[Dict[str, Any]]:
                 "kind": _kind(crawler),
                 "ranks": bool(getattr(crawler, "can_rank", False)),
                 "browses": bool(getattr(crawler, "can_browse", False)),
+                "list": str(getattr(crawler, "browse_label", "popular")),
             }
         )
     found.sort(key=lambda site: (KINDS.index(site["kind"]), site["domain"]))

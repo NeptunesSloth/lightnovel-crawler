@@ -22,6 +22,7 @@ class AnimeHeavenCrawler(LegacyCrawler):
     has_video = True
     can_search = True
     can_browse = True
+    browse_label = "popular today"
     base_url = [f"{HOME}/"]
 
     def initialize(self) -> None:

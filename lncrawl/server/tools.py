@@ -2488,7 +2488,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
     try { kept = localStorage.getItem("lncrawl_pick_site_" + pick.kind) || ""; } catch (e) {}
     select.innerHTML = "";
     (pick.sites || []).filter(function (site) { return site.kind === pick.kind; }).forEach(function (site) {
-      var option = document.createElement("option"); option.value = site.domain; option.textContent = site.domain;
+      var option = document.createElement("option"); option.value = site.domain;
+      option.textContent = site.domain + (site.browses ? "  ·  " + site.list : "  ·  search only");
       select.appendChild(option);
     });
     if (kept && select.querySelector('option[value="' + kept + '"]')) select.value = kept;
@@ -2587,7 +2588,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
       if (pick.req !== asked) return;  // a search or another site came after: this answer is stale
       found.forEach(function (item) { box.appendChild(pickCard(item, site)); });
       var shown = box.querySelectorAll(".pick-card").length;
-      pickNote(shown ? "Popular on " + site + ": " + shown + " shown. Click the ones you want, or search for a title." : "Nothing listed on " + site + ".");
+      var named = (info.list || "popular"); named = named.charAt(0).toUpperCase() + named.slice(1);
+      pickNote(shown ? named + " on " + site + ": " + shown + " shown. Click the ones you want, or search for a title." : "Nothing listed on " + site + ".");
       btn.classList.toggle("hidden", !found.length);
       pickBasket();
     }).catch(function (e) {

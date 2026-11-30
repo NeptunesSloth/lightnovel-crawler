@@ -134,6 +134,7 @@ class NovelFireCrawler(LegacyCrawler):
     can_search = True
     can_rank = True
     can_browse = True
+    browse_label = "most popular"
 
     def initialize(self) -> None:
         self.init_executor(workers=self.workers, ratelimit=3)
