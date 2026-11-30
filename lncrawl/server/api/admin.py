@@ -520,6 +520,20 @@ def browse_sites(user: User = Security(ensure_admin)) -> List[Dict[str, Any]]:
     return browse.sites()
 
 
+@router.get("/browse/popular", summary="A page of what is popular on one site")
+def browse_popular(
+    site: str = Query(description="The site's domain"),
+    page: int = Query(default=1, ge=1, le=500),
+    user: User = Security(ensure_admin),
+) -> List[Dict[str, Any]]:
+    from ...services import browse
+
+    try:
+        return browse.popular(user.id, site, page)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.get("/browse/search", summary="Search one site")
 def browse_search(
     site: str = Query(description="The site's domain"),

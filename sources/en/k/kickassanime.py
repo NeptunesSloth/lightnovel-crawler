@@ -33,6 +33,7 @@ def _plain(value: Any) -> Any:
 class KickAssAnimeCrawler(LegacyCrawler):
     has_video = True
     can_search = True
+    can_browse = True
     base_url = ["https://kaa.lt/", "https://kaa.to/"]
 
     def initialize(self) -> None:
@@ -62,6 +63,27 @@ class KickAssAnimeCrawler(LegacyCrawler):
                 }
             )
         return results
+
+    def browse(self, page: int = 1):
+        home = self._home()
+        data = self.get_json(f"{home}/api/show/popular?page={max(1, int(page))}")
+        if page > int(data.get("page_count") or 1):
+            return []
+        found = []
+        for show in data.get("result") or []:
+            if not show.get("slug"):
+                continue
+            poster = (show.get("poster") or {}).get("hq")
+            facts = [str(show.get("year") or ""), str(show.get("type") or "").upper()]
+            found.append(
+                {
+                    "title": show.get("title_en") or show.get("title") or show["slug"],
+                    "url": f"{home}/{show['slug']}",
+                    "info": " · ".join(fact for fact in facts if fact) or "Anime",
+                    "cover": f"{home}/image/poster/{poster}.webp" if poster else "",
+                }
+            )
+        return found
 
     def read_novel_info(self):
         match = re.search(r"//[^/]+/([a-z0-9-]+)", self.novel_url)

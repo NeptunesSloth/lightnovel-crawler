@@ -21,6 +21,7 @@ _gate = threading.Lock()
 class AnimeHeavenCrawler(LegacyCrawler):
     has_video = True
     can_search = True
+    can_browse = True
     base_url = [f"{HOME}/"]
 
     def initialize(self) -> None:
@@ -46,6 +47,29 @@ class AnimeHeavenCrawler(LegacyCrawler):
                 }
             )
         return results
+
+    def browse(self, page: int = 1):
+        if page > 1:
+            return []  # the chart is one page
+        soup = self.get_soup(f"{HOME}/popular.php")
+        found = []
+        for chart in soup.select("div.chart"):
+            a = chart.select_one('.charttitle a[href^="anime.php?"]')
+            if not a:
+                continue
+            picture = chart.select_one("img.coverimg")
+            episodes = chart.select_one(".chartep")
+            found.append(
+                {
+                    "title": a.get_text(" ", strip=True),
+                    "url": urljoin(f"{HOME}/", a["href"]),
+                    "info": f"Episode {episodes.get_text(strip=True)} out" if episodes else "Anime",
+                    "cover": urljoin(f"{HOME}/", picture["src"])
+                    if picture and picture.get("src")
+                    else "",
+                }
+            )
+        return found
 
     def read_novel_info(self):
         soup = self.get_soup(self.novel_url)

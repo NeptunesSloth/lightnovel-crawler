@@ -106,6 +106,8 @@ class Crawler(ABC):
     can_search = False
     # lists its novels most popular first (see `popular`)
     can_rank = False
+    # shows a page of what is popular on the site, with titles and covers (see `browse`)
+    can_browse = False
 
     chapters_per_volume = 100
     auto_generate_cover = True
@@ -294,6 +296,14 @@ class Crawler(ABC):
         with marked:
             response = self.scraper.fetch("GET", url, headers=headers, navigation=False)
         return response.content
+
+    def browse(self, page: int = 1) -> List[Dict[str, Any]]:
+        """A page of what is popular on the site, for choosing without a title in mind.
+
+        Each item as a search result is, with a cover where the site shows one:
+        ``{"title", "url", "info", "cover"}``. An empty page is the end.
+        """
+        return []
 
     def popular(self) -> Iterator[str]:
         """The site's novels, most popular first, as the site itself ranks them.

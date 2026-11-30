@@ -549,7 +549,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
 
   <section class="pane pick" data-pane="pick" data-kind="anime">
     <h2>Browse and pick</h2>
-    <p class="hint">Choose what you are after and a site, and search it. Open a series to see
+    <p class="hint">Choose what you are after and a site: what is popular there shows straight away, or search for a title. Open a series to see
       everything it has. Click the series you want (each season is its own card), then download
       them all in full with one button. Looking adds nothing to your library.</p>
     <div class="pick-kinds" role="group" aria-label="What to look for">
@@ -559,11 +559,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
     <div class="pick-bar">
       <select id="pick-site" style="min-width:210px" aria-label="Site"><option value="">Sign in to see the sites</option></select>
-      <input id="pick-q" type="text" placeholder="Title to search for" style="flex:1;min-width:180px" />
+      <input id="pick-q" type="text" placeholder="Search a title, or browse what is popular below" style="flex:1;min-width:180px" />
       <button id="pick-search">Search</button>
     </div>
     <p class="muted" id="pick-note" role="status"></p>
     <div id="pick-results" class="pick-grid"></div>
+    <button id="pick-more-btn" class="secondary hidden" style="margin-top:14px">Show more</button>
     <div id="pick-basket" class="pick-basket hidden">
       <div class="what"><b id="pick-basket-count"></b><span id="pick-basket-names"></span></div>
       <button id="pick-select-all" class="secondary">Select all shown</button>
@@ -2480,7 +2481,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   });
 
   // ---- Browse and pick: search a site, open a series, choose what to download ----
-  var pick = { sites: null, series: null, kind: "anime", basket: {} };
+  var pick = { sites: null, series: null, kind: "anime", basket: {}, req: 0 };
   var pickPane = document.querySelector('.pane[data-pane="pick"]');
   function pickSites() {
     var select = document.getElementById("pick-site"), kept = "";
@@ -2491,6 +2492,10 @@ _TOOLS_HTML = """<!DOCTYPE html>
       select.appendChild(option);
     });
     if (kept && select.querySelector('option[value="' + kept + '"]')) select.value = kept;
+    else {
+      var listing = (pick.sites || []).filter(function (site) { return site.kind === pick.kind && site.browses; })[0];
+      if (listing) select.value = listing.domain;
+    }
   }
   function pickKind(kind) {
     pick.kind = kind; pickPane.setAttribute("data-kind", kind);
@@ -2502,6 +2507,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     document.getElementById("pick-results").innerHTML = "";
     document.getElementById("pick-detail").classList.add("hidden");
     pickNote(""); pickBasket();
+    pickPopular(false);
   }
   document.querySelectorAll(".pick-kinds button").forEach(function (button) {
     button.addEventListener("click", function () { pickKind(button.getAttribute("data-kind")); });
@@ -2535,40 +2541,75 @@ _TOOLS_HTML = """<!DOCTYPE html>
         frame.appendChild(img);
       }).catch(function () {});
   }
+  // One series as a card: a click takes it whole (or puts it back); its details are a step aside.
+  function pickCard(item, site) {
+    var card = document.createElement("button"); card.type = "button"; card.className = "pick-card";
+    card.title = item.title;
+    var art = document.createElement("div"); art.className = "pick-art";
+    pickArt(art, item.title, item.cover, site);
+    if (item.in_library) { var owned = document.createElement("span"); owned.className = "owned"; owned.textContent = "in your library"; art.appendChild(owned); }
+    var name = document.createElement("div"); name.className = "pick-name"; name.textContent = item.title;
+    var info = document.createElement("div"); info.className = "pick-info"; info.textContent = item.info || " ";
+    card.appendChild(art); card.appendChild(name); card.appendChild(info);
+    var tick = document.createElement("span"); tick.className = "ticked"; tick.textContent = "\u2713"; art.appendChild(tick);
+    var more = document.createElement("span"); more.className = "pick-more"; more.textContent = "What it has"; more.setAttribute("role", "button");
+    card.appendChild(more);
+    card.setAttribute("data-url", item.url);
+    card.setAttribute("aria-pressed", pick.basket[item.url] ? "true" : "false");
+    // a click takes the whole series (or puts it back); its details are a step aside
+    card.addEventListener("click", function () {
+      if (pick.basket[item.url]) delete pick.basket[item.url];
+      else pick.basket[item.url] = { title: item.title, site: site };
+      pickBasket();
+    });
+    more.addEventListener("click", function (e) { e.stopPropagation(); pickOpen(item.url, null, site); });
+    return card;
+  }
+  // What is popular on the site, shown before anything is typed: for choosing
+  // with no title in mind. More pages come on asking.
+  function pickPopular(more) {
+    if (!requireAuth()) return;
+    var site = document.getElementById("pick-site").value;
+    var info = (pick.sites || []).filter(function (s) { return s.domain === site; })[0];
+    var box = document.getElementById("pick-results"), btn = document.getElementById("pick-more-btn");
+    var asked = ++pick.req;  // whatever was loading before is stale now, list or not
+    if (!more) { pick.page = 0; box.innerHTML = ""; document.getElementById("pick-detail").classList.add("hidden"); }
+    btn.classList.add("hidden");
+    if (!site) return;
+    if (!info || !info.browses) {
+      pickNote(site + " has no list of what is popular. Type a title to search it, or choose another site.");
+      pickBasket(); return;
+    }
+    pick.page = (pick.page || 0) + 1;
+    var page = pick.page;
+    pickNote((page === 1 ? "Loading what is popular on " : "Loading more from ") + site + "…");
+    api("/admin/browse/popular?site=" + encodeURIComponent(site) + "&page=" + page).then(function (found) {
+      if (pick.req !== asked) return;  // a search or another site came after: this answer is stale
+      found.forEach(function (item) { box.appendChild(pickCard(item, site)); });
+      var shown = box.querySelectorAll(".pick-card").length;
+      pickNote(shown ? "Popular on " + site + ": " + shown + " shown. Click the ones you want, or search for a title." : "Nothing listed on " + site + ".");
+      btn.classList.toggle("hidden", !found.length);
+      pickBasket();
+    }).catch(function (e) {
+      if (pick.req !== asked) return;
+      pickNote("Could not load what is popular on " + site + ": " + e.message); pick.page = page - 1; btn.classList.remove("hidden");
+    });
+  }
   function pickSearch() {
     if (!requireAuth()) return;
     var site = document.getElementById("pick-site").value, q = document.getElementById("pick-q").value.trim();
     if (!site) { pickNote("Choose a site first."); return; }
-    if (!q) { pickNote("Type a title to search for."); return; }
+    if (!q) { pickPopular(false); return; }
     try { localStorage.setItem("lncrawl_pick_site_" + pick.kind, site); } catch (e) {}
     var btn = document.getElementById("pick-search"), box = document.getElementById("pick-results");
     busy(btn, true); box.innerHTML = ""; document.getElementById("pick-detail").classList.add("hidden");
+    document.getElementById("pick-more-btn").classList.add("hidden");
     pickNote("Searching " + site + "…");
+    var asked = ++pick.req;
     api("/admin/browse/search?site=" + encodeURIComponent(site) + "&q=" + encodeURIComponent(q)).then(function (found) {
+      if (pick.req !== asked) return;
       pickNote(found.length ? found.length + " found on " + site + ". Open one to see what it has." : "Nothing by that name on " + site + ".");
-      found.forEach(function (item) {
-        var card = document.createElement("button"); card.type = "button"; card.className = "pick-card";
-        card.title = item.title;
-        var art = document.createElement("div"); art.className = "pick-art";
-        pickArt(art, item.title, item.cover, site);
-        if (item.in_library) { var owned = document.createElement("span"); owned.className = "owned"; owned.textContent = "in your library"; art.appendChild(owned); }
-        var name = document.createElement("div"); name.className = "pick-name"; name.textContent = item.title;
-        var info = document.createElement("div"); info.className = "pick-info"; info.textContent = item.info || " ";
-        card.appendChild(art); card.appendChild(name); card.appendChild(info);
-        var tick = document.createElement("span"); tick.className = "ticked"; tick.textContent = "\u2713"; art.appendChild(tick);
-        var more = document.createElement("span"); more.className = "pick-more"; more.textContent = "What it has"; more.setAttribute("role", "button");
-        card.appendChild(more);
-        card.setAttribute("data-url", item.url);
-        card.setAttribute("aria-pressed", pick.basket[item.url] ? "true" : "false");
-        // a click takes the whole series (or puts it back); its details are a step aside
-        card.addEventListener("click", function () {
-          if (pick.basket[item.url]) delete pick.basket[item.url];
-          else pick.basket[item.url] = { title: item.title, site: site };
-          pickBasket();
-        });
-        more.addEventListener("click", function (e) { e.stopPropagation(); pickOpen(item.url, null, site); });
-        box.appendChild(card);
-      });
+      found.forEach(function (item) { box.appendChild(pickCard(item, site)); });
       pickBasket();
     }).catch(function (e) { pickNote("Could not search " + site + ": " + e.message); })
       .then(function () { busy(btn, false); });
@@ -2658,6 +2699,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
     pickCount();
   }
   document.getElementById("pick-search").addEventListener("click", pickSearch);
+  document.getElementById("pick-site").addEventListener("change", function () {
+    try { localStorage.setItem("lncrawl_pick_site_" + pick.kind, this.value); } catch (e) {}
+    document.getElementById("pick-q").value = "";
+    pickPopular(false);
+  });
+  document.getElementById("pick-more-btn").addEventListener("click", function () { pickPopular(true); });
   document.getElementById("pick-q").addEventListener("keydown", function (e) { if (e.key === "Enter") pickSearch(); });
   document.getElementById("pick-all").addEventListener("click", function () { pickTick(function () { return true; }); });
   document.getElementById("pick-none").addEventListener("click", function () { pickTick(function () { return false; }); });

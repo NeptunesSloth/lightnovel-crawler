@@ -90,6 +90,42 @@ THEME_CSS = """
   #view-library #lib-continue-wrap { display: none; }
   #view-library.at-home .toolbar:not(.filters) { margin-top: 4px; }
 
+  /* the tag shortcuts belong with the filters: shown when they are open */
+  #lib-cats { display: none; }
+  #view-library.filters-open #lib-cats { display: flex; }
+
+  /* ----- the full list as covers: the same cards as the home rows ----- */
+  .libcard .gline { display: none; }
+  #lib-list.grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 28px 18px; }
+  #lib-list.grid .libcard { background: none; border: 0; box-shadow: none; padding: 0; outline-offset: 4px; }
+  #lib-list.grid .libcard .cover {
+    border: 0; border-radius: 7px; box-shadow: 0 8px 22px -10px rgba(0,0,0,.8); transition: transform .15s ease;
+    background: linear-gradient(160deg, var(--raised), var(--panel));
+  }
+  #lib-list.grid .libcard:hover .cover { transform: translateY(-3px); box-shadow: 0 8px 22px -10px rgba(0,0,0,.8); }
+  #lib-list.grid .libcard h3 {
+    font-family: inherit; font-size: 14.5px; font-weight: 600; line-height: 1.3; margin: 9px 0 0;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  /* badges, author and source, the resume line and tags: the list view has them */
+  #lib-list.grid .libcard h3 .badge, #lib-list.grid .libcard .meta, #lib-list.grid .libcard .tags { display: none; }
+  #lib-list.grid .libcard .gline {
+    display: block; color: var(--faint); font-size: 12.5px; margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #lib-list.grid .libcard .gline.part { color: var(--warn, #f0b46a); }
+  .libcard .gtag { display: none; }
+  #lib-list.grid .libcard .gtag {
+    display: block; position: absolute; left: 8px; top: 8px; font-style: normal; font-weight: 700; font-size: 12px;
+    padding: 2px 8px; border-radius: 999px; background: var(--lamp); color: var(--lamp-ink); pointer-events: none;
+  }
+  #lib-list.grid .libcard.away .gtag { background: var(--raised); color: var(--text); }
+  #lib-list.grid .libcard .progress { height: 3px; margin: 7px 0 0; border-radius: 2px; background: var(--line); order: -1; }
+  /* the star only when pointing at the card, or when it is a favourite */
+  #lib-list.grid .libcard .fav-star { opacity: 0; transition: opacity .12s; }
+  #lib-list.grid .libcard:hover .fav-star, #lib-list.grid .libcard .fav-star.on { opacity: 1; }
+  @media (hover: none) { #lib-list.grid .libcard .fav-star { opacity: 1; } }
+
   /* ----- a series' page: a banner, the cover over its edge, one thing to press ----- */
   #novel-banner { height: 240px; margin: -8px 0 0; border-radius: 14px; overflow: hidden; position: relative; background: linear-gradient(120deg, #3a2a3f, #2a2230 60%, var(--panel)); }
   #novel-banner i { position: absolute; inset: -40px; background-size: cover; background-position: center 30%; filter: blur(30px) brightness(.55); }

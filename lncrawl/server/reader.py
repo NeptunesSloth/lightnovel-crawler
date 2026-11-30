@@ -1418,7 +1418,9 @@ _READER_HTML = """<!DOCTYPE html>
 
   // How many filters are on, for the Filters button.
   function activeFilterCount() {
-    return [els["lib-kind"].value, els["lib-dl"].value, els["lib-tag"].value.trim(), els["lib-source"].value, els["lib-lang"].value,
+    var tabbed = document.querySelector(".home-kinds");
+    var dl = els["lib-dl"].value;
+    return [tabbed ? "" : els["lib-kind"].value, tabbed && dl === "partial" ? "" : dl, els["lib-tag"].value.trim(), els["lib-source"].value, els["lib-lang"].value,
       els["lib-progress"].value, els["lib-shelf"].value, els["lib-state"].value,
       els["lib-favonly"].checked, !!chapterRange(), els["lib-dupes"].checked,
       els["lib-nobl"].checked, els["lib-nomtl"].checked, els["lib-noch"].checked, lib.cat].filter(Boolean).length;
@@ -1429,6 +1431,7 @@ _READER_HTML = """<!DOCTYPE html>
     var open = !els["lib-filters"].classList.contains("hidden");
     els["lib-filters-btn"].textContent = (open ? "▾ " : "▸ ") + "Filters" + (n ? " (" + n + ")" : "");
     els["lib-filters-btn"].classList.toggle("on", n > 0);
+    els["view-library"].classList.toggle("filters-open", open);
   }
   els["lib-filters-btn"].addEventListener("click", function () {
     var open = els["lib-filters"].classList.toggle("hidden") === false;
@@ -1834,14 +1837,8 @@ _READER_HTML = """<!DOCTYPE html>
   function buildCard(n) {
     {
       var c = document.createElement("div");
-      // which of the five shelves it stands on: its colour, and a spine down the edge
       var shelf = mediaType(n);
-      c.className = "card libcard shelf-" + shelf + (unreachable(n) ? " away" : "");
-      var spine = document.createElement("div"); spine.className = "spine"; spine.setAttribute("aria-hidden", "true");
-      var spineName = document.createElement("b");
-      var spinePlate = document.createElement("span");
-      spinePlate.textContent = { novel: "Light novel", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", anime: "Anime" }[shelf];
-      spineName.appendChild(spinePlate); spine.appendChild(spineName); c.appendChild(spine);
+      c.className = "card libcard kind-" + shelf + (unreachable(n) ? " away" : "");
 
       var img = document.createElement("img"); img.className = "cover"; img.alt = "";
       if (n.cover_available) loadCover(img, n.id);
@@ -1904,6 +1901,13 @@ _READER_HTML = """<!DOCTYPE html>
         .filter(Boolean).join("  ·  ");
       h.insertBefore(star, h.firstChild);
       body.appendChild(h); body.appendChild(m);
+      // as covers, one plain line under the title, as on the library home
+      var gl = homeLine(n), gline = document.createElement("small");
+      gline.className = "gline" + (gl.part ? " part" : ""); gline.textContent = gl.text;
+      body.appendChild(gline);
+      // as covers, the one state that matters most, as a tag on the cover's corner
+      var gstate = unreachable(n) ? "on the drive" : detailsOnly(n) ? "details only" : hasNewChapters(n) ? "new chapters" : "";
+      if (gstate) { var gt = document.createElement("em"); gt.className = "gtag"; gt.textContent = gstate; c.appendChild(gt); }
 
       var pe = posOf(n.id);
       if (pe) {

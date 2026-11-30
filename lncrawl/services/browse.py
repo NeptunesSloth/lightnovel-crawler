@@ -38,6 +38,7 @@ def sites() -> List[Dict[str, Any]]:
                 "url": source.url,
                 "kind": _kind(crawler),
                 "ranks": bool(getattr(crawler, "can_rank", False)),
+                "browses": bool(getattr(crawler, "can_browse", False)),
             }
         )
     found.sort(key=lambda site: (KINDS.index(site["kind"]), site["domain"]))
@@ -56,6 +57,31 @@ def _have(url: str) -> Optional[Dict[str, Any]]:
             )
         ).all()
     return {"id": novel.id, "downloaded": sorted(done)}
+
+
+def popular(user_id: str, site: str, page: int = 1) -> List[Dict[str, Any]]:
+    """A page of what is popular on the site, marked where it is in the library already."""
+    domain = ctx.sources.get_domain(site if "://" in site else f"https://{site}/")
+    source = ctx.sources.get_source(domain)
+    with ctx.crawler.prepare_crawler(user_id, source.url) as crawler:
+        if not getattr(crawler, "can_browse", False):
+            raise ValueError(f"{domain} has no list of what is popular: search it by title")
+        items = crawler.browse(max(1, int(page)))
+    found: List[Dict[str, Any]] = []
+    for item in items:
+        url = str(item.get("url") or "")
+        if not url:
+            continue
+        found.append(
+            {
+                "title": str(item.get("title") or url),
+                "url": url,
+                "info": str(item.get("info") or ""),
+                "cover": str(item.get("cover") or ""),
+                "in_library": ctx.novels.find_by_url(url) is not None,
+            }
+        )
+    return found
 
 
 def search(user_id: str, site: str, query: str) -> List[Dict[str, Any]]:
