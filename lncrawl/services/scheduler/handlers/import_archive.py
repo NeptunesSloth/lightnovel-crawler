@@ -101,7 +101,11 @@ class ImportArchiveHandler(BaseHandler):
             self._discard(path, archive_name)
 
         if not stats.novels and not stats.updated:
-            reason = ", ".join(f"{n}× {r}" for r, n in stats.reasons.items())
+            reason = ", ".join(
+                f"{r['count']}× {r['meaning'] or r['said'] or r['reason']}"
+                for r in stats.fail_report()
+            )
+            self._set_extra(fail_reasons=stats.fail_report(), failed=stats.failed)
             raise HandlerException(
                 f"No novels could be read from {archive_name}"
                 + (f" ({reason})" if reason else ". It holds no ebooks this app can read.")
@@ -117,7 +121,7 @@ class ImportArchiveHandler(BaseHandler):
             books_read=stats.read,
             books_size=stats.size,
             books_size_read=stats.size_read,
-            fail_reasons=[{"reason": r, "count": n} for r, n in stats.reasons.items()],
+            fail_reasons=stats.fail_report(),
             archive_name=archive_name,
             summary=(
                 f"{archive_name}: {stats.novels} new, {stats.updated} updated, "

@@ -1774,6 +1774,20 @@ _TOOLS_HTML = """<!DOCTYPE html>
       .catch(function () { /* the page still works; the import still runs */ });
   }
 
+  // Why files of an archive could not be read: how many, what it means, what
+  // the first one's error said and a few of their names.
+  function importFailReasons(ex) {
+    (ex.fail_reasons || []).forEach(function (r) {
+      var why = r.meaning || r.reason;
+      if (r.said && r.said !== why) why += " (" + (r.meaning ? r.reason + ": " : "") + r.said + ")";
+      var names = (r.examples || []).join("; ");
+      log("    " + r.count + "× " + why + (names ? ". For example: " + names : ""), "log-info");
+    });
+    if ((ex.fail_reasons || []).length) {
+      log("    Each one is named with its error in logs/app.log, in the library's folder.", "log-info");
+    }
+  }
+
   function pollImport(id, name, fails) {
     if (importLines[id]) return;  // already watched: asked again for the same file
     importLine(id).querySelector(".import-text").textContent = name + ": checking…";
@@ -1798,11 +1812,13 @@ _TOOLS_HTML = """<!DOCTYPE html>
           log("Imported " + name + ": " + (ex.imported || 0) + " new, " +
             (ex.updated || 0) + " updated, " + (ex.chapters || 0) + " chapters.", "log-ok");
           if (ex.failed) {
-            log("  " + ex.failed + " file(s) in the archive could not be read.", "log-info");
+            log("  " + ex.failed + " file(s) in the archive could not be read:", "log-err");
+            importFailReasons(ex);
           }
           log("  Open the Reader to read them offline.", "log-info");
         } else {
           log("Import failed for " + name + (job.error ? " — " + job.error : "") + ".", "log-err");
+          importFailReasons(ex);
         }
         loadLibrary(window._lncrawlUserId);
       })
