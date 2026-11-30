@@ -44,6 +44,11 @@ class LibraryExportRequest(BaseModel):
         description="Novels in each ZIP: the library is split into parts of this many, "
         "library-part-01-of-NN.zip and on; blank makes one ZIP",
     )
+    video: Literal["include", "exclude", "only"] = Field(
+        default="include",
+        description="Anime and films, which are video files many times the size of books: "
+        "put them in (include), leave them out (exclude), or make a ZIP of only them",
+    )
 
 
 class ImportFileRequest(BaseModel):
@@ -89,6 +94,11 @@ class LibraryZipRequest(BaseModel):
         le=1_000_000,
         description="Novels in each ZIP: the library is split into parts of this many, "
         "library-part-01-of-NN.zip and on; blank makes one ZIP",
+    )
+    video: Literal["include", "exclude", "only"] = Field(
+        default="include",
+        description="Anime and films, which are video files many times the size of books: "
+        "put them in (include), leave them out (exclude), or make a ZIP of only them",
     )
 
 

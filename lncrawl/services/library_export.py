@@ -16,6 +16,7 @@ can be held to novels whose every chapter is downloaded.
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 import hashlib
+import json
 import os
 from pathlib import Path
 import posixpath
@@ -23,11 +24,12 @@ import re
 from tempfile import TemporaryFile
 from threading import Event, Lock, Thread
 import time
-from typing import IO, Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple
+from typing import IO, Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple, Union
 import xml.etree.ElementTree as ET
 import zipfile
 
 from .scheduler.handlers.export_source import _build_index_html
+from .series_format import SERIES_FILE, VIDEO_DIR
 
 NsfwMode = Literal["include", "exclude", "only"]
 # The chapter count of a fully downloaded novel, found by its id in the library
@@ -105,6 +107,54 @@ class _Book:
     path: Optional[Path] = None
     archive: Optional[Path] = None
     member: Optional[str] = None
+
+
+VideoMode = Literal["include", "exclude", "only"]
+
+
+@dataclass
+class VideoSeries:
+    """An anime or a film in the library: what it is and the files it is kept in."""
+
+    novel_id: str
+    title: str
+    manifest: Dict[str, Any]  # what SERIES_FILE says: the series and its episodes
+    files: List[Path]  # the episodes' videos and subtitles
+    size: int
+    tags: List[str] = field(default_factory=list)
+    complete: bool = False  # every episode it lists is here
+    cover: Optional[Path] = None
+
+    @property
+    def name(self) -> str:
+        return self.title
+
+
+def series_page(manifest: Dict[str, Any]) -> str:
+    """A page to watch a series from, opened where its ZIP was extracted."""
+    from html import escape
+
+    rows: List[str] = []
+    for episode in manifest.get("episodes") or []:
+        # in the library an episode's player names "videos/<file>"; here the
+        # files are beside the page, and none is fetched until it is played
+        if not episode.get("body"):
+            continue  # listed, and not downloaded: nothing here to watch
+        player = str(episode["body"]).replace(f'"{VIDEO_DIR}/', '"')
+        player = player.replace('preload="metadata"', 'preload="none"')
+        rows.append(f"<h2>{escape(str(episode.get('title') or ''))}</h2>{player}")
+    title = escape(str(manifest.get("title") or ""))
+    return (
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>{title}</title><style>"
+        "body{margin:0;padding:32px;background:#0f1115;color:#e6e6e6;"
+        "font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;line-height:1.6}"
+        ".wrap{max-width:900px;margin:0 auto}h1{font-size:22px}h2{font-size:16px;margin:28px 0 8px}"
+        "video{display:block;width:100%;max-height:85vh;background:#000}p{margin:0}"
+        "</style></head><body><div class='wrap'>"
+        f"<h1>{title}</h1>{''.join(rows)}</div></body></html>"
+    )
 
 
 def _text(node: Optional[ET.Element]) -> str:
@@ -378,8 +428,16 @@ def build_library_zip(
     per_part: Optional[int] = None,
     part_path: Optional[PartPath] = None,
     written: Optional[List[Path]] = None,
+    series: Optional[List[VideoSeries]] = None,
+    video: VideoMode = "include",
 ) -> int:
     """Write every book in the library to `output`, with an offline index.
+
+    ``series``: the library's anime and films, which are videos and no book.
+    Each goes in as a folder of its own (see `VideoSeries`) and counts as one
+    title; a book of one (an e-book of players with no video behind them) is
+    left out. ``video`` "exclude" leaves the series out, as they are many times
+    the size of the books, and "only" leaves the books out.
 
     ``unreadable`` collects the titles of books that could not be opened.
 
@@ -410,6 +468,22 @@ def build_library_zip(
         if left_out is not None:
             left_out.extend(b.title for b, whole in verdicts if not whole)
         chosen = [b for b, whole in verdicts if whole]
+    shows: List[VideoSeries] = list(series or [])
+    watched = {show.novel_id for show in shows}
+    # an e-book of a series is its players with nothing to play
+    chosen = [b for b in chosen if b.novel_id not in watched]
+    if nsfw == "exclude":
+        shows = [show for show in shows if not is_nsfw(show.tags)]
+    elif nsfw == "only":
+        shows = [show for show in shows if is_nsfw(show.tags)]
+    if full_length is not None:
+        if left_out is not None:
+            left_out.extend(show.title for show in shows if not show.complete)
+        shows = [show for show in shows if show.complete]
+    if video == "exclude":
+        shows = []
+    elif video == "only":
+        chosen = []
 
     title = "Saved library"
     if nsfw == "exclude":
@@ -419,10 +493,12 @@ def build_library_zip(
     if full_length is not None:
         title += " (fully downloaded only)"
 
-    ordered = sorted(chosen, key=lambda b: (b.title.lower(), b.name.lower()))
+    ordered: List[_Item] = sorted(
+        [*chosen, *shows], key=lambda b: (b.title.lower(), b.name.lower())
+    )
     split = bool(per_part and part_path and len(ordered) > per_part)
     size_per = int(per_part or 0) if split else max(1, len(ordered))
-    parts: List[List[_Book]] = [
+    parts: List[List[_Item]] = [
         ordered[i : i + size_per] for i in range(0, len(ordered), size_per)
     ] or [[]]
     writer = _PartWriter(
@@ -463,6 +539,14 @@ def build_library_zip(
     return count
 
 
+class _CutShort(OSError):
+    """A file stopped being readable with part of it already in the ZIP."""
+
+
+_Item = Union[_Book, VideoSeries]
+_RE_NOT_IN_A_NAME = re.compile(r'[<>:"/\\\\|?*\x00-\x1f]+')
+
+
 class _PartWriter:
     """Writes books into one ZIP after another, with progress over them all."""
 
@@ -495,8 +579,40 @@ class _PartWriter:
             part=self.part,
         )
 
-    def write(self, output: Path, books: List[_Book], title: str) -> int:
-        """Write ``books`` to ``output``; the number written."""
+    def _write_series(self, target: zipfile.ZipFile, show: VideoSeries, folder: str) -> None:
+        """Put a series in its folder of the ZIP: its files, then what says what they are."""
+        stop = self.stop
+        started = False
+        try:
+            for file in [show.cover, *show.files]:
+                if file is None:
+                    continue
+                name = "cover.jpg" if file is show.cover else file.name
+                with file.open("rb") as source:
+                    with target.open(f"{folder}/{name}", "w", force_zip64=True) as dest:
+                        started = True
+                        while True:
+                            if stop is not None and stop.is_set():
+                                raise ZipStopped()
+                            chunk = source.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            dest.write(chunk)
+                            if file is not show.cover:
+                                self.size_done += len(chunk)
+                                self._report()
+        except OSError as error:
+            if started:
+                # part of it is in the ZIP already and cannot be taken out
+                raise _CutShort(
+                    f"{show.title} could not be read to the end ({error}); the ZIP was not made"
+                ) from error
+            raise
+        target.writestr(f"{folder}/{SERIES_FILE}", json.dumps(show.manifest, ensure_ascii=False))
+        target.writestr(f"{folder}/watch.html", series_page(show.manifest))
+
+    def write(self, output: Path, books: List[_Item], title: str) -> int:
+        """Write ``books`` (and series) to ``output``; the number written."""
         stop = self.stop
         status = "complete" if self.full_length is not None else "unknown"
         entries: List[Tuple[str, str, str]] = []
@@ -505,6 +621,32 @@ class _PartWriter:
             for book in books:
                 if stop is not None and stop.is_set():
                     raise ZipStopped()
+                if isinstance(book, VideoSeries):
+                    stem = (
+                        " ".join(_RE_NOT_IN_A_NAME.sub(" ", book.title).split()).strip(" .")
+                        or "series"
+                    )
+                    folder = f"{VIDEO_DIR}/{stem}"
+                    counter = 2
+                    while folder.casefold() in names:
+                        folder = f"{VIDEO_DIR}/{stem} ({counter})"
+                        counter += 1
+                    try:
+                        self._write_series(target, book, folder)
+                    except _CutShort:
+                        raise
+                    except OSError:
+                        # its first file could not be opened: named, not dropped silently
+                        if self.unreadable is not None:
+                            self.unreadable.append(book.title)
+                        continue
+                    finally:
+                        self.done += 1
+                        self._report()
+                    names.add(folder.casefold())
+                    kind = "film" if len(book.manifest.get("episodes") or []) == 1 else "anime"
+                    entries.append((f"{folder}/watch.html", f"{book.title} ({kind})", status))
+                    continue
                 stem = posixpath.splitext(book.name)[0]
                 arcname = f"books/{stem}{book.suffix}"
                 counter = 2
@@ -562,6 +704,7 @@ class _PartWriter:
                 "README.txt",
                 "Extract this ZIP, then open index.html to browse your EPUBs and CBZ manga.\n"
                 "Each novel is included once: the copy with the most chapters, or the newest.\n"
+                "Anime and films are folders under videos/: open watch.html in one to watch it.\n"
                 f"{only_whole}"
                 "This export does not download or repair chapters.\n",
             )

@@ -376,6 +376,10 @@ class LibraryExportApiTests(unittest.TestCase):
         made = patch("lncrawl.services.library_books.make_missing_books", return_value=(0, 0))
         made.start()
         self.addCleanup(made.stop)
+        # no anime or films in this library (they are looked for in the database)
+        series = patch("lncrawl.services.library_videos.collect_series", return_value=[])
+        series.start()
+        self.addCleanup(series.stop)
         # the package re-exports the admin router under the module's own name
         admin = importlib.import_module("lncrawl.server.api.admin")
         patcher = patch.object(admin, "ctx", self.ctx)
