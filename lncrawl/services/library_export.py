@@ -36,6 +36,8 @@ FullLength = Callable[[Optional[str], Optional[str]], Optional[int]]
 # What it is doing ("finding", "reading", "writing"), how far through, and for
 # writing, how many bytes of how many.
 Progress = Callable[..., None]
+# where part i of n of a split library ZIP goes, by its finished name
+PartPath = Callable[[int, int], Path]
 
 
 class ZipStopped(Exception):
@@ -373,6 +375,9 @@ def build_library_zip(
     stop: Optional[Event] = None,
     more_novels: Tuple[Path, ...] = (),
     unreadable: Optional[List[str]] = None,
+    per_part: Optional[int] = None,
+    part_path: Optional[PartPath] = None,
+    written: Optional[List[Path]] = None,
 ) -> int:
     """Write every book in the library to `output`, with an offline index.
 
@@ -385,6 +390,13 @@ def build_library_zip(
     fully downloaded novel go in, and the titles of the others are added to
     `left_out`. Returns the number of books written. ``progress`` hears how far
     it is; ``stop`` set, it stops (`ZipStopped`), leaving `output` half written.
+
+    With ``per_part`` and ``part_path``, the books go into ZIPs of that many
+    each instead, part ``i`` of ``n`` at ``part_path(i, n)``: one ZIP of a big
+    library took a day to make and as long to import, and one failure lost it
+    all. Each part is written under a temporary name and given its own the
+    moment it is finished, so the parts done stay when a later one stops or
+    fails; ``written`` collects them as they are.
     """
     say: Progress = progress or (lambda *args, **kwargs: None)
     found = list(_scan(data_dir, output, tags_for or (lambda _: []), say, stop, more_novels))
@@ -398,90 +410,162 @@ def build_library_zip(
         if left_out is not None:
             left_out.extend(b.title for b, whole in verdicts if not whole)
         chosen = [b for b, whole in verdicts if whole]
-    status = "complete" if full_length is not None else "unknown"
 
-    entries: List[Tuple[str, str, str]] = []
-    names: Set[str] = set()
-    size_total = sum(book.size for book in chosen)
-    size_done = 0
-    say("writing", 0, len(chosen), size_done=0, size_total=size_total)
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_STORED, allowZip64=True) as target:
-        ordered = sorted(chosen, key=lambda b: (b.title.lower(), b.name.lower()))
-        for done, book in enumerate(ordered, start=1):
-            if stop is not None and stop.is_set():
-                raise ZipStopped()
-            stem = posixpath.splitext(book.name)[0]
-            arcname = f"books/{stem}{book.suffix}"
-            counter = 2
-            while arcname.casefold() in names:
-                arcname = f"books/{stem} ({counter}){book.suffix}"
-                counter += 1
-            writing = False
-            try:
-                with ExitStack() as stack:
-                    if book.path is not None:
-                        source = stack.enter_context(book.path.open("rb"))
-                    else:
-                        archive = stack.enter_context(zipfile.ZipFile(str(book.archive)))
-                        source = stack.enter_context(archive.open(str(book.member)))
-                    dest = stack.enter_context(target.open(arcname, "w", force_zip64=True))
-                    writing = True
-                    while True:
-                        if stop is not None and stop.is_set():
-                            raise ZipStopped()
-                        chunk = source.read(1024 * 1024)
-                        if not chunk:
-                            break
-                        dest.write(chunk)
-                        size_done += len(chunk)
-                        say(
-                            "writing",
-                            done - 1,
-                            len(ordered),
-                            size_done=size_done,
-                            size_total=size_total,
-                        )
-            except (OSError, KeyError, zipfile.BadZipFile) as error:
-                if writing:
-                    # Part of it is in the ZIP already and cannot be taken out:
-                    # a ZIP holding a cut book under the book's name, and
-                    # saying nothing, is worse than none.
-                    raise OSError(
-                        f"{book.title} could not be read to the end ({error}); the ZIP was not made"
-                    ) from error
-                # could not be opened at all (in use, gone): named, not dropped silently
-                if unreadable is not None:
-                    unreadable.append(book.title)
-                continue
-            finally:
-                say("writing", done, len(ordered), size_done=size_done, size_total=size_total)
-            names.add(arcname.casefold())
-            label = book.title + (" (manga)" if book.suffix == ".cbz" else "")
-            entries.append((arcname, label, status))
+    title = "Saved library"
+    if nsfw == "exclude":
+        title += " (NSFW hidden)"
+    elif nsfw == "only":
+        title += " (NSFW only)"
+    if full_length is not None:
+        title += " (fully downloaded only)"
 
-        title = "Saved library"
-        if nsfw == "exclude":
-            title += " (NSFW hidden)"
-        elif nsfw == "only":
-            title += " (NSFW only)"
-        if full_length is not None:
-            title += " (fully downloaded only)"
-        index = _build_index_html(title, entries)
-        index = index.replace("(incomplete)", "(completeness not checked)")
-        target.writestr("index.html", index)
-        only_whole = (
-            "Only novels with every chapter downloaded are included.\n"
-            if full_length is not None
-            else ""
+    ordered = sorted(chosen, key=lambda b: (b.title.lower(), b.name.lower()))
+    split = bool(per_part and part_path and len(ordered) > per_part)
+    size_per = int(per_part or 0) if split else max(1, len(ordered))
+    parts: List[List[_Book]] = [
+        ordered[i : i + size_per] for i in range(0, len(ordered), size_per)
+    ] or [[]]
+    writer = _PartWriter(
+        say, stop, len(ordered), sum(book.size for book in ordered), unreadable, full_length
+    )
+    say("writing", 0, len(ordered), size_done=0, size_total=writer.size_total, parts=len(parts))
+    count = 0
+    for number, books in enumerate(parts, start=1):
+        if not split:
+            count += writer.write(output, books, title)
+            break
+        assert part_path is not None
+        final = part_path(number, len(parts))
+        temp = final.with_name(f"{final.name}.part")
+        writer.part = number
+        try:
+            written_here = writer.write(temp, books, f"{title} — part {number} of {len(parts)}")
+            if written_here:
+                os.replace(temp, final)
+            else:
+                temp.unlink(missing_ok=True)  # every book in it was unreadable
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+        count += written_here
+        if written_here and written is not None:
+            written.append(final)
+            say(
+                "writing",
+                writer.done,
+                len(ordered),
+                size_done=writer.size_done,
+                size_total=writer.size_total,
+                part=number,
+                parts=len(parts),
+                files_done=[str(path) for path in written],
+            )
+    return count
+
+
+class _PartWriter:
+    """Writes books into one ZIP after another, with progress over them all."""
+
+    def __init__(
+        self,
+        say: Progress,
+        stop: Optional[Event],
+        total: int,
+        size_total: int,
+        unreadable: Optional[List[str]],
+        full_length: Optional[FullLength],
+    ) -> None:
+        self.say = say
+        self.stop = stop
+        self.total = total
+        self.size_total = size_total
+        self.unreadable = unreadable
+        self.full_length = full_length
+        self.done = 0
+        self.size_done = 0
+        self.part = 1
+
+    def _report(self) -> None:
+        self.say(
+            "writing",
+            self.done,
+            self.total,
+            size_done=self.size_done,
+            size_total=self.size_total,
+            part=self.part,
         )
-        target.writestr(
-            "README.txt",
-            "Extract this ZIP, then open index.html to browse your EPUBs and CBZ manga.\n"
-            "Each novel is included once: the copy with the most chapters, or the newest.\n"
-            f"{only_whole}"
-            "This export does not download or repair chapters.\n",
-        )
-    return len(entries)
+
+    def write(self, output: Path, books: List[_Book], title: str) -> int:
+        """Write ``books`` to ``output``; the number written."""
+        stop = self.stop
+        status = "complete" if self.full_length is not None else "unknown"
+        entries: List[Tuple[str, str, str]] = []
+        names: Set[str] = set()
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_STORED, allowZip64=True) as target:
+            for book in books:
+                if stop is not None and stop.is_set():
+                    raise ZipStopped()
+                stem = posixpath.splitext(book.name)[0]
+                arcname = f"books/{stem}{book.suffix}"
+                counter = 2
+                while arcname.casefold() in names:
+                    arcname = f"books/{stem} ({counter}){book.suffix}"
+                    counter += 1
+                writing = False
+                try:
+                    with ExitStack() as stack:
+                        if book.path is not None:
+                            source = stack.enter_context(book.path.open("rb"))
+                        else:
+                            archive = stack.enter_context(zipfile.ZipFile(str(book.archive)))
+                            source = stack.enter_context(archive.open(str(book.member)))
+                        dest = stack.enter_context(target.open(arcname, "w", force_zip64=True))
+                        writing = True
+                        while True:
+                            if stop is not None and stop.is_set():
+                                raise ZipStopped()
+                            chunk = source.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            dest.write(chunk)
+                            self.size_done += len(chunk)
+                            self._report()
+                except (OSError, KeyError, zipfile.BadZipFile) as error:
+                    if writing:
+                        # Part of it is in the ZIP already and cannot be taken out:
+                        # a ZIP holding a cut book under the book's name, and
+                        # saying nothing, is worse than none.
+                        raise OSError(
+                            f"{book.title} could not be read to the end ({error}); "
+                            "the ZIP was not made"
+                        ) from error
+                    # could not be opened at all (in use, gone): named, not dropped silently
+                    if self.unreadable is not None:
+                        self.unreadable.append(book.title)
+                    continue
+                finally:
+                    self.done += 1
+                    self._report()
+                names.add(arcname.casefold())
+                label = book.title + (" (manga)" if book.suffix == ".cbz" else "")
+                entries.append((arcname, label, status))
+
+            index = _build_index_html(title, entries)
+            index = index.replace("(incomplete)", "(completeness not checked)")
+            target.writestr("index.html", index)
+            only_whole = (
+                "Only novels with every chapter downloaded are included.\n"
+                if self.full_length is not None
+                else ""
+            )
+            target.writestr(
+                "README.txt",
+                "Extract this ZIP, then open index.html to browse your EPUBs and CBZ manga.\n"
+                "Each novel is included once: the copy with the most chapters, or the newest.\n"
+                f"{only_whole}"
+                "This export does not download or repair chapters.\n",
+            )
+        return len(entries)
 
 
 class LibraryZipJob:

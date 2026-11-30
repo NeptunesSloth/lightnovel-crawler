@@ -100,7 +100,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   details[open] > summary::before { content: "\\2212  "; }
   details > summary:hover { color: var(--paper); }
   label { display: block; font-size: 14px; color: var(--dim); margin: 14px 0 6px; }
-  input[type=text], input[type=email], input[type=password], select {
+  input[type=text], input[type=number], input[type=email], input[type=password], select {
     width: 100%; padding: 11px 13px; border-radius: 8px;
     border: 1px solid var(--line); background: var(--ink); color: var(--paper);
     font: inherit;
@@ -646,6 +646,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <input id="library-completeonly" type="checkbox" />
       <label for="library-completeonly" style="margin:0">Only fully downloaded novels (every chapter downloaded)</label>
     </div>
+    <label for="library-perpart">Novels per ZIP</label>
+    <input id="library-perpart" type="number" min="1" step="1" inputmode="numeric"
+           placeholder="blank = one ZIP of everything, e.g. 500" />
+    <p class="hint" style="margin-top:4px">A big library is quicker to make, carry and import in parts:
+      500 novels a ZIP gives library-part-01-of-NN.zip, part-02 and on, each with its own index.html.
+      Each part is kept the moment it is finished, so stopping or a failure keeps the parts made.</p>
     <label for="library-savedir">Save the ZIP to folder</label>
     <div class="row picker-row">
       <input id="library-savedir" type="text" placeholder="blank = download in the browser, e.g. D:\\Novels" />
@@ -1919,7 +1925,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
       return "Checking the books for duplicates: " + count(z.done) + " of " + count(z.total) + "…" + inside;
     }
     var pct = z.size_total ? Math.floor(100 * z.size_done / z.size_total) : 0;
-    return "Writing the ZIP: " + count(z.done) + " of " + count(z.total) + " books, " +
+    var partNote = z.parts > 1 ? " (part " + Math.min(z.part || 1, z.parts) + " of " + z.parts + ")" : "";
+    return "Writing the ZIP" + partNote + ": " + count(z.done) + " of " + count(z.total) + " books, " +
       (fmtSize(z.size_done) || "0 MB") + " of " + (fmtSize(z.size_total) || "0 MB") + " (" + pct + "%)…";
   }
   function leftOutNote(n) {
@@ -1943,27 +1950,51 @@ _TOOLS_HTML = """<!DOCTYPE html>
           log(z.unreadable + " book(s) could not be opened and are NOT in the ZIP (in use by a download, or their file is gone): " +
             (z.unreadable_titles || []).join("; ") + ". Make the ZIP again when nothing is downloading.", "log-err");
         }
-        log("Library ZIP made: " + z.books + " book(s), " + fmtSize(z.size) + "." + leftOutNote(z.left_out) +
-          (exports ? " Downloading it now." : " Saved to " + z.file + ".") + " Extract it and open index.html to browse.", "log-ok");
-        if (exports) {
-          fetch("/api/admin/library/zip/file", { headers: { "Authorization": "Bearer " + token() } })
-            .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.blob(); })
-            .then(function (blob) {
-              var url = URL.createObjectURL(blob);
-              var link = document.createElement("a");
-              link.href = url; link.download = "library.zip";
-              document.body.appendChild(link); link.click(); link.remove();
-              setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-            })
-            .catch(function (e) { log("Could not download the ZIP: " + e.message + ". It is in " + z.file + ".", "log-err"); });
+        var files = z.files || [z.file];
+        if (files.length > 1) {
+          log("Library ZIP made in " + files.length + " parts: " + z.books + " book(s), " + fmtSize(z.size) + "." +
+            leftOutNote(z.left_out) + (exports ? " Downloading them now, one after another." :
+              " Saved to " + parentOf(files[0]) + " as " + nameOf(files[0]) + " to " + nameOf(files[files.length - 1]) + ".") +
+            " Each one is extracted and imported on its own.", "log-ok");
+        } else {
+          log("Library ZIP made: " + z.books + " book(s), " + fmtSize(z.size) + "." + leftOutNote(z.left_out) +
+            (exports ? " Downloading it now." : " Saved to " + z.file + ".") + " Extract it and open index.html to browse.", "log-ok");
         }
-      } else if (z.state === "stopped") {
-        log("Library ZIP stopped. Nothing was kept of it.", "log-info");
-      } else if (z.state === "failed") {
-        log("Library ZIP failed: " + (z.error || "unknown error"), "log-err");
+        if (exports) downloadZipParts(files, 0);
+      } else {
+        var kept = z.files_done || [];
+        var keptNote = kept.length ? " The " + kept.length + " part(s) finished before that are kept: " +
+          kept.map(nameOf).join(", ") + " in " + parentOf(kept[0]) + "." : "";
+        if (z.state === "stopped") {
+          log("Library ZIP stopped." + (kept.length ? keptNote : " Nothing was kept of it."), "log-info");
+        } else if (z.state === "failed") {
+          log("Library ZIP failed: " + (z.error || "unknown error") + "." + keptNote, "log-err");
+        }
       }
     }
     if (running) zipSeen = z.started_at;
+  }
+  function nameOf(path) { return String(path).split(BS).join("/").split("/").pop(); }
+  function parentOf(path) {
+    var p = String(path), cut = Math.max(p.lastIndexOf("/"), p.lastIndexOf(BS));
+    return cut > 0 ? p.slice(0, cut) : p;
+  }
+  // one after another: a browser asked for several big downloads at once may
+  // hold all of them in memory, or block all but the first
+  function downloadZipParts(files, i) {
+    if (i >= files.length) return;
+    var name = files.length > 1 ? nameOf(files[i]) : "library.zip";
+    fetch("/api/admin/library/zip/file?part=" + (i + 1), { headers: { "Authorization": "Bearer " + token() } })
+      .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.blob(); })
+      .then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = url; link.download = name;
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+        downloadZipParts(files, i + 1);
+      })
+      .catch(function (e) { log("Could not download " + name + ": " + e.message + ". It is in " + files[i] + ".", "log-err"); });
   }
   function loadZip() {
     api("/admin/library/zip", { method: "GET" }).then(showZip).catch(function () {});
@@ -1973,7 +2004,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var body = {
       save_dir: document.getElementById("library-savedir").value.trim() || null,
       nsfw: document.getElementById("library-nsfw").value,
-      complete_only: document.getElementById("library-completeonly").checked
+      complete_only: document.getElementById("library-completeonly").checked,
+      per_part: parseInt(document.getElementById("library-perpart").value, 10) || null
     };
     log("Packing all saved books and an offline index… progress shows under the button.", "log-info");
     api("/admin/library/zip", { method: "POST", body: JSON.stringify(body) })

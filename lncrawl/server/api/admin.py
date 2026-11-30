@@ -49,8 +49,11 @@ def _build_library(
     progress: Optional[Callable[..., None]] = None,
     stop: Optional[Event] = None,
     unreadable: Optional[List[str]] = None,
+    per_part: Optional[int] = None,
+    part_path: Optional[Callable[[int, int], Path]] = None,
+    written: Optional[List[Path]] = None,
 ) -> int:
-    """Write the library zip to ``output``; the number of books in it."""
+    """Write the library zip to ``output``, or in parts; the number of books written."""
     from ...dao import Novel
     from ...services.library_export import build_library_zip
 
@@ -87,6 +90,9 @@ def _build_library(
         progress=progress,
         stop=stop,
         unreadable=unreadable,
+        per_part=per_part,
+        part_path=part_path,
+        written=written,
     )
 
 
@@ -134,7 +140,9 @@ def export_library(
 )
 def export_library_to_folder(body: LibraryExportRequest = Body()) -> Dict[str, Any]:
     """The library zip, written into a folder chosen on this machine and nowhere else."""
-    return _zip_into(_zip_folder(body.save_dir), body.nsfw, body.complete_only)
+    return _zip_into(
+        _zip_folder(body.save_dir), body.nsfw, body.complete_only, per_part=body.per_part
+    )
 
 
 def _zip_folder(save_dir: Optional[str]) -> Path:
@@ -157,6 +165,7 @@ def _zip_into(
     complete_only: bool,
     progress: Optional[Callable[..., None]] = None,
     stop: Optional[Event] = None,
+    per_part: Optional[int] = None,
 ) -> Dict[str, Any]:
     output = folder / "library.zip"
     counter = 1
@@ -167,17 +176,42 @@ def _zip_into(
     writing = output.with_name(f"{output.name}.part")
     left_out: List[str] = []
     unreadable: List[str] = []
+    # earlier parts there are never replaced either
+    prefix = "library"
+    if any(folder.glob("library-part-*.zip")):
+        prefix = f"library-{time.strftime('%Y%m%d-%H%M%S')}"
+
+    def part_path(number: int, parts: int) -> Path:
+        width = max(2, len(str(parts)))
+        return folder / f"{prefix}-part-{number:0{width}d}-of-{parts:0{width}d}.zip"
+
+    written: List[Path] = []
     try:
-        count = _build_library(writing, nsfw, complete_only, left_out, progress, stop, unreadable)
+        count = _build_library(
+            writing,
+            nsfw,
+            complete_only,
+            left_out,
+            progress,
+            stop,
+            unreadable,
+            per_part=per_part,
+            part_path=part_path,
+            written=written,
+        )
         if not count:
             raise ServerErrors.no_books_to_export
-        os.replace(writing, output)
+        if not written:
+            os.replace(writing, output)
     except BaseException:
         writing.unlink(missing_ok=True)
         raise
+    files = written or [output]
     return {
-        "file": str(output),
-        "size": output.stat().st_size,
+        "file": str(files[0]),
+        "files": [str(file) for file in files],
+        "parts": len(written),
+        "size": sum(file.stat().st_size for file in files),
         "books": count,
         "left_out": len(left_out),
         "left_out_titles": sorted(left_out, key=str.lower)[:50],
@@ -196,7 +230,7 @@ def start_library_zip(body: LibraryZipRequest = Body()) -> Dict[str, Any]:
     folder = _zip_folder((body.save_dir or "").strip() or None)
 
     def work(progress: Callable[..., None], stop: Event) -> Dict[str, Any]:
-        return _zip_into(folder, body.nsfw, body.complete_only, progress, stop)
+        return _zip_into(folder, body.nsfw, body.complete_only, progress, stop, body.per_part)
 
     try:
         return ctx.library_zip.start(work)
@@ -215,13 +249,21 @@ def stop_library_zip() -> Dict[str, Any]:
 
 
 @router.get("/library/zip/file", summary="Download the library ZIP last made in the data folder")
-def library_zip_file() -> FileResponse:
+def library_zip_file(
+    part: int = Query(default=1, ge=1, description="Which part, of a library made in parts"),
+) -> FileResponse:
     status = ctx.library_zip.status()
-    file = Path(str(status.get("file") or ""))
-    exports = ctx.files.resolve("exports")
-    if status.get("state") != "done" or file.parent != exports or not file.is_file():
+    # the parts finished are there to fetch even when a later one stopped or failed
+    files = status.get("files") or status.get("files_done") or [status.get("file") or ""]
+    if part > len(files):
         raise ServerErrors.no_such_file
-    return FileResponse(file, media_type="application/zip", filename="library.zip")
+    file = Path(str(files[part - 1]))
+    exports = ctx.files.resolve("exports")
+    done = status.get("state") == "done" or bool(status.get("files_done"))
+    if not done or file.parent != exports or not file.is_file():
+        raise ServerErrors.no_such_file
+    name = file.name if len(files) > 1 else "library.zip"
+    return FileResponse(file, media_type="application/zip", filename=name)
 
 
 @router.get("/library/location", summary="Where the library is, and any move under way")
