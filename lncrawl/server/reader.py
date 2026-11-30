@@ -3418,6 +3418,11 @@ _READER_HTML = """<!DOCTYPE html>
     els["repair-btn"].textContent = isMovie(novel) ? "Download the film again" : anime ? "Retry the missing episodes" : "Retry missing chapters and rebuild EPUB";
     // an episode is a video already kept here: no e-book of it, nothing more to save
     els["ebook-btn"].classList.toggle("hidden", anime);
+    // watched, not read; and a film has no chapter to set
+    els["prog-done"].textContent = anime ? "✓ Mark watched" : "✓ Mark finished";
+    els["prog-unread"].textContent = anime ? "↺ Mark unwatched" : "↺ Mark unread";
+    els["prog-set"].textContent = anime ? "✎ Set episode…" : "✎ Set chapter…";
+    els["prog-set"].classList.toggle("hidden", isMovie(novel));
     els["offline-btn"].classList.toggle("hidden", anime || !offlineAllowed);
     els["repair-btn"].disabled = !!repairJobs[novel.id];
     els["repair-status"].textContent = repairJobs[novel.id] ? "Repair in progress…" : "";
@@ -3504,6 +3509,8 @@ _READER_HTML = """<!DOCTYPE html>
       current.total = total;
       els["chap-jump-wrap"].classList.toggle("hidden", total <= 100);
       els["chap-jump"].max = total;
+      // a film is one video: "Watch the film" is all there is to it, no list of one
+      els["chap-list"].classList.toggle("hidden", isMovie(current.novel) && total <= 1);
       els["chap-jump-here"].classList.toggle("hidden", !(here && here.serial));
       els["chap-jump-start"].classList.toggle("hidden", !current.listFrom);
       // offer cross-source healing only when there are gaps to fill
