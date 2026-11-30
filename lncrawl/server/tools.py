@@ -100,7 +100,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   details[open] > summary::before { content: "\\2212  "; }
   details > summary:hover { color: var(--paper); }
   label { display: block; font-size: 14px; color: var(--dim); margin: 14px 0 6px; }
-  input[type=text], input[type=email], input[type=password], select {
+  input[type=text], input[type=number], input[type=email], input[type=password], select {
     width: 100%; padding: 11px 13px; border-radius: 8px;
     border: 1px solid var(--line); background: var(--ink); color: var(--paper);
     font: inherit;
@@ -624,6 +624,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <input id="import-files" type="file" multiple
            accept=".zip,.epub,.cbz,.pdf,.docx,.mobi,.azw3,.fb2,.rtf,.txt"
            style="display:none" />
+    <div id="upload-status" class="muted"></div>
     <div id="import-status" class="muted"></div>
     <h3>A big ZIP already on this computer</h3>
     <p class="hint">Choose it here instead of dropping it: it is read where it is, with nothing
@@ -645,6 +646,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <input id="library-completeonly" type="checkbox" />
       <label for="library-completeonly" style="margin:0">Only fully downloaded novels (every chapter downloaded)</label>
     </div>
+    <label for="library-perpart">Novels per ZIP</label>
+    <input id="library-perpart" type="number" min="1" step="1" inputmode="numeric"
+           placeholder="blank = one ZIP of everything, e.g. 500" />
+    <p class="hint" style="margin-top:4px">A big library is quicker to make, carry and import in parts:
+      500 novels a ZIP gives library-part-01-of-NN.zip, part-02 and on, each with its own index.html.
+      Each part is kept the moment it is finished, so stopping or a failure keeps the parts made.</p>
     <label for="library-savedir">Save the ZIP to folder</label>
     <div class="row picker-row">
       <input id="library-savedir" type="text" placeholder="blank = download in the browser, e.g. D:\\Novels" />
@@ -993,6 +1000,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
           window._lncrawlIsAdmin = !!(u && u.role === "admin");
           loadActiveExports(u && u.id);
           loadActiveDiscoveries(u && u.id);
+          loadActiveImports(u && u.id);
           loadLibrary(u && u.id);
           loadNotifyConfig();
           loadMove();
@@ -1647,6 +1655,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   var dropZone = document.getElementById("drop-zone");
   var importInput = document.getElementById("import-files");
   var importStatus = document.getElementById("import-status");
+  var uploadStatus = document.getElementById("upload-status");
 
   function dragHasFiles(e) {
     var types = (e.dataTransfer && e.dataTransfer.types) || [];
@@ -1688,31 +1697,118 @@ _TOOLS_HTML = """<!DOCTYPE html>
     importInput.value = "";
   });
 
+  // Imports being watched, by job id: one line each under the drop zone. The
+  // page used to forget an import as soon as it was reloaded or reopened, and a
+  // big archive takes hours, so the ones still under way are found again.
+  var importLines = {};
+  function importLine(id) {
+    var line = importLines[id];
+    if (!line) {
+      line = document.createElement("div");
+      line.className = "import-line";
+      line.innerHTML = '<div class="import-text"></div><progress max="1" value="0" style="width:100%"></progress>';
+      importStatus.appendChild(line);
+      importLines[id] = line;
+    }
+    return line;
+  }
+  function dropImportLine(id) {
+    var line = importLines[id];
+    if (line && line.parentNode) line.parentNode.removeChild(line);
+    delete importLines[id];
+  }
+  function fmtDuration(seconds) {
+    seconds = Math.max(0, Math.round(seconds));
+    var h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
+    if (h) return h + " h " + m + " min";
+    if (m) return m + " min";
+    return seconds + " s";
+  }
+  function importProgressText(job, ex, name) {
+    var status = statusName(job.status);
+    if (status === "PENDING") {
+      return { text: name + ": waiting to start — other jobs are ahead of it. It starts on its own.", part: null };
+    }
+    var seen = (ex.imported || 0) + (ex.updated || 0);
+    var totals = seen + " novel(s), " + (ex.chapters || 0) + " chapters so far" +
+      (ex.failed ? ", " + ex.failed + " could not be read" : "");
+    if (!ex.books) {
+      return { text: name + ": opening the archive and counting the books in it… " + totals, part: null };
+    }
+    // by bytes when known: books differ in size by thousands of times
+    var part = ex.books_size ? (ex.books_size_read || 0) / ex.books_size : (ex.books_read || 0) / ex.books;
+    part = Math.min(1, Math.max(0, part));
+    var text = name + ": " + (part * 100).toFixed(1) + "%";
+    if (ex.books_size) text += " (" + (fmtSize(ex.books_size_read) || "0 MB") + " of " + fmtSize(ex.books_size) + ")";
+    text += " — book " + Math.min(ex.books, (ex.books_read || 0) + 1) + " of " + ex.books;
+    var started = job.started_at ? job.started_at : null;  // ms since the epoch
+    if (started && part > 0.002) {
+      var spent = (Date.now() - started) / 1000;
+      if (spent > 30) text += ", about " + fmtDuration(spent * (1 - part) / part) + " left";
+    }
+    text += ". " + totals + (ex.current ? ". Now: " + ex.current : "");
+    return { text: text, part: part };
+  }
+
+  // Imports still waiting or under way, watched again after a reload.
+  function loadActiveImports(userId) {
+    if (!userId) return;
+    api("/jobs?type=70&is_done=false&limit=20&user_id=" + encodeURIComponent(userId), { method: "GET" })
+      .then(function (page) {
+        ((page && page.items) || []).forEach(function (job) {
+          if (importLines[job.id] || !isActive(statusName(job.status))) return;
+          var ex = job.extra || {};
+          pollImport(job.id, ex.archive_name || "archive", 0);
+        });
+      })
+      .catch(function () { /* the page still works; the import still runs */ });
+  }
+
+  // Why files of an archive could not be read: how many, what it means, what
+  // the first one's error said and a few of their names.
+  function importFailReasons(ex) {
+    (ex.fail_reasons || []).forEach(function (r) {
+      var why = r.meaning || r.reason;
+      if (r.said && r.said !== why) why += " (" + (r.meaning ? r.reason + ": " : "") + r.said + ")";
+      var names = (r.examples || []).join("; ");
+      log("    " + r.count + "× " + why + (names ? ". For example: " + names : ""), "log-info");
+    });
+    if ((ex.fail_reasons || []).length) {
+      log("    Each one is named with its error in logs/app.log, in the library's folder.", "log-info");
+    }
+  }
+
   function pollImport(id, name, fails) {
+    if (importLines[id]) return;  // already watched: asked again for the same file
+    importLine(id).querySelector(".import-text").textContent = name + ": checking…";
+    watchImport(id, name, fails);
+  }
+  function watchImport(id, name, fails) {
     api("/job/" + id + "?light=true", { method: "GET" })
       .then(function (job) {
         var ex = job.extra || {};
         var status = statusName(job.status);  // a number from the API, a name here
         if (isActive(status)) {
-          var seen = (ex.imported || 0) + (ex.updated || 0);
-          importStatus.textContent = name + ": " +
-            (ex.books ? "book " + Math.min(ex.books, (ex.books_read || 0) + 1) + " of " + ex.books +
-              " (" + Math.floor(100 * (ex.books_read || 0) / ex.books) + "%)" + (ex.current ? ", " + ex.current : "")
-              : (ex.current ? "reading " + ex.current : "starting")) +
-            " — " + seen + " novel(s), " + (ex.chapters || 0) + " chapters so far";
-          later(function () { pollImport(id, name, 0); }, 2000);
+          var shown = importProgressText(job, ex, name);
+          var line = importLine(id);
+          line.querySelector(".import-text").textContent = shown.text;
+          var bar = line.querySelector("progress");
+          if (shown.part === null) bar.removeAttribute("value"); else bar.value = shown.part;
+          later(function () { watchImport(id, name, 0); }, 2000);
           return;
         }
-        importStatus.textContent = "";
+        dropImportLine(id);
         if (status === "SUCCESS") {
           log("Imported " + name + ": " + (ex.imported || 0) + " new, " +
             (ex.updated || 0) + " updated, " + (ex.chapters || 0) + " chapters.", "log-ok");
           if (ex.failed) {
-            log("  " + ex.failed + " file(s) in the archive could not be read.", "log-info");
+            log("  " + ex.failed + " file(s) in the archive could not be read:", "log-err");
+            importFailReasons(ex);
           }
           log("  Open the Reader to read them offline.", "log-info");
         } else {
           log("Import failed for " + name + (job.error ? " — " + job.error : "") + ".", "log-err");
+          importFailReasons(ex);
         }
         loadLibrary(window._lncrawlUserId);
       })
@@ -1720,7 +1816,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
         // the import keeps running server-side, so a hiccup is not the end
         var n = (fails || 0) + 1;
         if (n === 1) log("Status check hiccup — still watching the import…", "log-err");
-        later(function () { pollImport(id, name, n); }, n < 10 ? 4000 : 10000);
+        later(function () { watchImport(id, name, n); }, n < 10 ? 4000 : 10000);
       });
   }
 
@@ -1739,8 +1835,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
       if (big.length) {
         files = files.filter(function (f) { return f.size <= BIG_UPLOAD; });
         big.forEach(function (f) {
-          log(f.name + " is " + fmtSize(f.size) + ": too big to upload well (it would be copied twice " +
-            "on the way in). Find it in the window that opened to import it where it is.", "log-info");
+          log(f.name + " (" + fmtSize(f.size) + ") is imported from where it is instead of being uploaded, " +
+            "so nothing is copied: pick it in the window that opened.", "log-info");
         });
         chooseLocalFile("Find " + big[0].name + " (" + fmtSize(big[0].size) + ") and click it: " +
           "it is imported where it is, with nothing copied.");
@@ -1752,7 +1848,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var failed = 0;
     (function next(i) {
       if (i >= files.length) {
-        importStatus.textContent = "";
+        uploadStatus.textContent = "";
         if (failed) log(failed + " of " + files.length + " upload(s) failed — drop those again to retry.", "log-err");
         return;
       }
@@ -1775,7 +1871,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     // boundary, and naming it here without one makes the body unparseable.
     xhr.upload.onprogress = function (e) {
       if (!e.lengthComputable) return;
-      importStatus.textContent = "Uploading " + label + "… " + Math.round((e.loaded / e.total) * 100) + "%";
+      uploadStatus.textContent = "Uploading " + label + "… " + Math.round((e.loaded / e.total) * 100) + "%";
     };
     xhr.onload = function () {
       var res = null;
@@ -1845,7 +1941,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
       return "Checking the books for duplicates: " + count(z.done) + " of " + count(z.total) + "…" + inside;
     }
     var pct = z.size_total ? Math.floor(100 * z.size_done / z.size_total) : 0;
-    return "Writing the ZIP: " + count(z.done) + " of " + count(z.total) + " books, " +
+    var partNote = z.parts > 1 ? " (part " + Math.min(z.part || 1, z.parts) + " of " + z.parts + ")" : "";
+    return "Writing the ZIP" + partNote + ": " + count(z.done) + " of " + count(z.total) + " books, " +
       (fmtSize(z.size_done) || "0 MB") + " of " + (fmtSize(z.size_total) || "0 MB") + " (" + pct + "%)…";
   }
   function leftOutNote(n) {
@@ -1869,27 +1966,51 @@ _TOOLS_HTML = """<!DOCTYPE html>
           log(z.unreadable + " book(s) could not be opened and are NOT in the ZIP (in use by a download, or their file is gone): " +
             (z.unreadable_titles || []).join("; ") + ". Make the ZIP again when nothing is downloading.", "log-err");
         }
-        log("Library ZIP made: " + z.books + " book(s), " + fmtSize(z.size) + "." + leftOutNote(z.left_out) +
-          (exports ? " Downloading it now." : " Saved to " + z.file + ".") + " Extract it and open index.html to browse.", "log-ok");
-        if (exports) {
-          fetch("/api/admin/library/zip/file", { headers: { "Authorization": "Bearer " + token() } })
-            .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.blob(); })
-            .then(function (blob) {
-              var url = URL.createObjectURL(blob);
-              var link = document.createElement("a");
-              link.href = url; link.download = "library.zip";
-              document.body.appendChild(link); link.click(); link.remove();
-              setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-            })
-            .catch(function (e) { log("Could not download the ZIP: " + e.message + ". It is in " + z.file + ".", "log-err"); });
+        var files = z.files || [z.file];
+        if (files.length > 1) {
+          log("Library ZIP made in " + files.length + " parts: " + z.books + " book(s), " + fmtSize(z.size) + "." +
+            leftOutNote(z.left_out) + (exports ? " Downloading them now, one after another." :
+              " Saved to " + parentOf(files[0]) + " as " + nameOf(files[0]) + " to " + nameOf(files[files.length - 1]) + ".") +
+            " Each one is extracted and imported on its own.", "log-ok");
+        } else {
+          log("Library ZIP made: " + z.books + " book(s), " + fmtSize(z.size) + "." + leftOutNote(z.left_out) +
+            (exports ? " Downloading it now." : " Saved to " + z.file + ".") + " Extract it and open index.html to browse.", "log-ok");
         }
-      } else if (z.state === "stopped") {
-        log("Library ZIP stopped. Nothing was kept of it.", "log-info");
-      } else if (z.state === "failed") {
-        log("Library ZIP failed: " + (z.error || "unknown error"), "log-err");
+        if (exports) downloadZipParts(files, 0);
+      } else {
+        var kept = z.files_done || [];
+        var keptNote = kept.length ? " The " + kept.length + " part(s) finished before that are kept: " +
+          kept.map(nameOf).join(", ") + " in " + parentOf(kept[0]) + "." : "";
+        if (z.state === "stopped") {
+          log("Library ZIP stopped." + (kept.length ? keptNote : " Nothing was kept of it."), "log-info");
+        } else if (z.state === "failed") {
+          log("Library ZIP failed: " + (z.error || "unknown error") + "." + keptNote, "log-err");
+        }
       }
     }
     if (running) zipSeen = z.started_at;
+  }
+  function nameOf(path) { return String(path).split(BS).join("/").split("/").pop(); }
+  function parentOf(path) {
+    var p = String(path), cut = Math.max(p.lastIndexOf("/"), p.lastIndexOf(BS));
+    return cut > 0 ? p.slice(0, cut) : p;
+  }
+  // one after another: a browser asked for several big downloads at once may
+  // hold all of them in memory, or block all but the first
+  function downloadZipParts(files, i) {
+    if (i >= files.length) return;
+    var name = files.length > 1 ? nameOf(files[i]) : "library.zip";
+    fetch("/api/admin/library/zip/file?part=" + (i + 1), { headers: { "Authorization": "Bearer " + token() } })
+      .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.blob(); })
+      .then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = url; link.download = name;
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+        downloadZipParts(files, i + 1);
+      })
+      .catch(function (e) { log("Could not download " + name + ": " + e.message + ". It is in " + files[i] + ".", "log-err"); });
   }
   function loadZip() {
     api("/admin/library/zip", { method: "GET" }).then(showZip).catch(function () {});
@@ -1899,7 +2020,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var body = {
       save_dir: document.getElementById("library-savedir").value.trim() || null,
       nsfw: document.getElementById("library-nsfw").value,
-      complete_only: document.getElementById("library-completeonly").checked
+      complete_only: document.getElementById("library-completeonly").checked,
+      per_part: parseInt(document.getElementById("library-perpart").value, 10) || null
     };
     log("Packing all saved books and an offline index… progress shows under the button.", "log-info");
     api("/admin/library/zip", { method: "POST", body: JSON.stringify(body) })

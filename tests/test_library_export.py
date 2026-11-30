@@ -444,6 +444,79 @@ class LibraryExportApiTests(unittest.TestCase):
         self.assertEqual(Path(status["file"]).parent, self.root / "exports")
         self.assertEqual(Path(library_zip_file().path), Path(status["file"]))
 
+    def test_a_library_split_into_parts_writes_each_part_whole(self):
+        from lncrawl.server.api.admin import export_library_to_folder
+        from lncrawl.server.models.library import LibraryExportRequest
+
+        folder = Path(self.temp.name) / "ssd"
+        body = LibraryExportRequest(save_dir=str(folder), per_part=1)
+        made = export_library_to_folder(body=body)
+        names = [Path(file).name for file in made["files"]]
+        self.assertEqual(names, ["library-part-01-of-02.zip", "library-part-02-of-02.zip"])
+        self.assertEqual((made["books"], made["parts"]), (2, 2))
+        for file in made["files"]:
+            with zipfile.ZipFile(file) as zf:
+                books = [n for n in zf.namelist() if n.startswith("books/")]
+                self.assertEqual(len(books), 1)
+                self.assertIn("index.html", zf.namelist())
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), names)  # no .part left
+        # made again there, the first parts are kept as they were
+        again = export_library_to_folder(body=body)
+        self.assertNotEqual(again["files"], made["files"])
+        self.assertTrue(all(Path(file).is_file() for file in made["files"]))
+
+    def test_a_number_above_the_library_makes_one_zip(self):
+        from lncrawl.server.api.admin import export_library_to_folder
+        from lncrawl.server.models.library import LibraryExportRequest
+
+        folder = Path(self.temp.name) / "ssd"
+        made = export_library_to_folder(
+            body=LibraryExportRequest(save_dir=str(folder), per_part=50)
+        )
+        self.assertEqual(Path(made["file"]), folder / "library.zip")
+        self.assertEqual((made["books"], made["parts"]), (2, 0))
+
+    def test_parts_finished_before_a_stop_are_kept(self):
+        from lncrawl.services.library_export import ZipStopped, build_library_zip
+
+        out = Path(self.temp.name) / "out"
+        out.mkdir()
+        stop = Event()
+        written = []
+
+        def say(phase, done, total, **sizes):
+            if sizes.get("files_done"):
+                stop.set()  # stopped the moment part 1 is done
+
+        with self.assertRaises(ZipStopped):
+            build_library_zip(
+                self.root,
+                out / "library.zip.part",
+                progress=say,
+                stop=stop,
+                per_part=1,
+                part_path=lambda i, n: out / f"part-{i}-of-{n}.zip",
+                written=written,
+            )
+        self.assertEqual([p.name for p in written], ["part-1-of-2.zip"])
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["part-1-of-2.zip"])
+
+    def test_a_part_of_a_library_made_in_the_data_folder_is_downloaded(self):
+        from lncrawl.server.api.admin import library_zip_file, start_library_zip
+        from lncrawl.server.models.library import LibraryZipRequest
+        from lncrawl.services.library_export import LibraryZipJob
+
+        self.ctx.library_zip = LibraryZipJob()
+        start_library_zip(body=LibraryZipRequest(per_part=1))
+        deadline = time.monotonic() + 10
+        while self.ctx.library_zip.status()["state"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        status = self.ctx.library_zip.status()
+        self.assertEqual(status["state"], "done", status.get("error"))
+        self.assertEqual(Path(library_zip_file(part=2).path), Path(status["files"][1]))
+        with self.assertRaises(Exception):
+            library_zip_file(part=3)
+
     def test_a_download_is_built_in_the_data_folder_not_the_system_temp(self):
         from lncrawl.server.api.admin import export_library
 

@@ -37,6 +37,13 @@ class LibraryExportRequest(BaseModel):
         default=False,
         description="Only novels with every chapter downloaded, in a book that holds them all",
     )
+    per_part: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=1_000_000,
+        description="Novels in each ZIP: the library is split into parts of this many, "
+        "library-part-01-of-NN.zip and on; blank makes one ZIP",
+    )
 
 
 class ImportFileRequest(BaseModel):
@@ -75,6 +82,13 @@ class LibraryZipRequest(BaseModel):
     complete_only: bool = Field(
         default=False,
         description="Only novels with every chapter downloaded, in a book that holds them all",
+    )
+    per_part: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=1_000_000,
+        description="Novels in each ZIP: the library is split into parts of this many, "
+        "library-part-01-of-NN.zip and on; blank makes one ZIP",
     )
 
 
