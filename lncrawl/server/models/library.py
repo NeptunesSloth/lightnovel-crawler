@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -48,6 +48,15 @@ class LibraryExportRequest(BaseModel):
         default="include",
         description="Anime and films, which are video files many times the size of books: "
         "put them in (include), leave them out (exclude), or make a ZIP of only them",
+    )
+    kinds: Optional[List[Literal["novel", "manga", "anime", "movie", "tv"]]] = Field(
+        default=None,
+        description="Only titles of these kinds; blank is every kind",
+    )
+    novel_ids: Optional[List[str]] = Field(
+        default=None,
+        max_length=100_000,
+        description="Only these novels of the library (their ids); blank is every title",
     )
 
 
@@ -114,6 +123,15 @@ class LibraryZipRequest(BaseModel):
         default="include",
         description="Anime and films, which are video files many times the size of books: "
         "put them in (include), leave them out (exclude), or make a ZIP of only them",
+    )
+    kinds: Optional[List[Literal["novel", "manga", "anime", "movie", "tv"]]] = Field(
+        default=None,
+        description="Only titles of these kinds; blank is every kind",
+    )
+    novel_ids: Optional[List[str]] = Field(
+        default=None,
+        max_length=100_000,
+        description="Only these novels of the library (their ids); blank is every title",
     )
 
 

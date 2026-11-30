@@ -142,6 +142,46 @@ _TOOLS_HTML = """<!DOCTYPE html>
   .libitem a:hover { text-decoration: underline; }
   .muted { color: var(--dim); font-size: 14px; }
 
+  /* a task in numbered steps (Make a ZIP) */
+  .step-card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px 20px; margin: 0 0 14px; max-width: 860px;
+  }
+  .step-card h3 { margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
+  .step-card.result { border-color: var(--faint); }
+  .step-no {
+    display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--raised); color: var(--paper); font-size: 13px; font-weight: 600;
+  }
+  .step-card details { margin-top: 16px; }
+  p.hint.tight { margin: 10px 0 0; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 18px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .kind-pill {
+    display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 9px 14px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--ink);
+    color: var(--paper); font-size: 15px; cursor: pointer; user-select: none; min-height: 44px;
+  }
+  .kind-pill:hover { border-color: var(--faint); }
+  .kind-pill:has(input:checked) { border-color: var(--lamp); }
+  .kind-pill:has(input:not(:checked)) span { color: var(--dim); }
+  .kind-pill small { color: var(--dim); font-size: 13px; }
+  .kind-pill.none { opacity: .55; }
+  .title-list {
+    max-height: 320px; overflow-y: auto; margin-top: 10px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--ink); padding: 4px 0;
+  }
+  .title-list label {
+    display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px;
+    color: var(--paper); font-size: 14.5px; cursor: pointer;
+  }
+  .title-list label:hover { background: var(--panel); }
+  .title-list label .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title-list label small { color: var(--dim); font-size: 12.5px; flex: 0 0 auto; }
+  .title-list > .muted { display: block; padding: 10px 12px; }
+  .summary { font-size: 16px; margin: 0 0 2px; max-width: 68ch; }
+  .summary b { font-weight: 600; }
+
   /* where the library is, and where it could go */
   .where {
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
@@ -653,50 +693,83 @@ _TOOLS_HTML = """<!DOCTYPE html>
   </section>
 
   <section class="pane" data-pane="zip">
-    <h2>Make a ZIP of your books</h2>
-    <p class="hint">Packs the e-books you already have into one ZIP with a page to browse them.
-      Nothing is downloaded from any site.</p>
-    <label for="library-nsfw">NSFW novels</label>
-    <select id="library-nsfw">
-      <option value="include" selected>Include them</option>
-      <option value="exclude">Leave them out</option>
-      <option value="only">Export only NSFW</option>
-    </select>
-    <div class="row checkbox">
-      <input id="library-completeonly" type="checkbox" />
-      <label for="library-completeonly" style="margin:0">Only fully downloaded novels (every chapter downloaded)</label>
+    <h2>Make a ZIP of your library</h2>
+    <p class="hint">Packs what you already have into a ZIP to carry to another machine, with a
+      page to browse it. Nothing is downloaded from any site.</p>
+
+    <div class="step-card">
+      <h3><span class="step-no">1</span>What goes in</h3>
+      <div class="pills" id="zip-kinds" role="group" aria-label="Kinds of title to put in">
+        <label class="kind-pill"><input type="checkbox" value="novel" checked /><span>Novels</span><small data-count="novel"></small></label>
+        <label class="kind-pill"><input type="checkbox" value="manga" checked /><span>Manga and comics</span><small data-count="manga"></small></label>
+        <label class="kind-pill"><input type="checkbox" value="anime" checked /><span>Anime</span><small data-count="anime"></small></label>
+        <label class="kind-pill"><input type="checkbox" value="movie" checked /><span>Movies</span><small data-count="movie"></small></label>
+        <label class="kind-pill"><input type="checkbox" value="tv" checked /><span>TV shows</span><small data-count="tv"></small></label>
+      </div>
+      <p class="hint tight">Anime, movies and shows go in as their video files, which are many times the
+        size of books: untick them for a small ZIP, or tick only them for a ZIP of their own.</p>
+      <div class="two">
+        <div>
+          <label for="library-nsfw">NSFW titles</label>
+          <select id="library-nsfw">
+            <option value="include" selected>Include them</option>
+            <option value="exclude">Leave them out</option>
+            <option value="only">Only NSFW</option>
+          </select>
+        </div>
+        <div class="row checkbox" style="align-self:end;padding-bottom:10px">
+          <input id="library-completeonly" type="checkbox" />
+          <label for="library-completeonly" style="margin:0">Only fully downloaded titles</label>
+        </div>
+      </div>
+      <details id="zip-titles-fold">
+        <summary>Choose the titles yourself <span class="muted" id="zip-titles-count"></span></summary>
+        <div class="row" style="margin-top:8px">
+          <input id="zip-titles-find" type="text" placeholder="Find a title…" aria-label="Find a title" />
+          <button type="button" class="secondary preset" id="zip-titles-all">Tick all shown</button>
+          <button type="button" class="secondary preset" id="zip-titles-none">Untick all shown</button>
+        </div>
+        <div id="zip-titles" class="title-list" role="group" aria-label="Titles to put in">
+          <span class="muted">Sign in to see your titles.</span>
+        </div>
+        <p class="hint tight">Books that are only inside ZIPs of earlier site downloads have no entry
+          here: they go in only while every title is ticked.</p>
+      </details>
     </div>
-    <label for="library-video">Anime and films</label>
-    <select id="library-video">
-      <option value="include" selected>Include them (the videos, subtitles and all)</option>
-      <option value="exclude">Leave them out (books only)</option>
-      <option value="only">Only anime and films</option>
-    </select>
-    <p class="hint" style="margin-top:4px">A series goes in as its video files, to be watched again
-      after importing the ZIP on another machine. Videos are many times the size of books:
-      leave them out for a small ZIP, or make them a ZIP of their own.</p>
-    <label for="library-perpart">Novels per ZIP</label>
-    <input id="library-perpart" type="number" min="1" step="1" inputmode="numeric"
-           placeholder="blank = one ZIP of everything, e.g. 500" />
-    <p class="hint" style="margin-top:4px">A big library is quicker to make, carry and import in parts:
-      500 novels a ZIP gives library-part-01-of-NN.zip, part-02 and on, each with its own index.html.
-      An anime or a film counts as one, whatever its size.
-      Each part is kept the moment it is finished, so stopping or a failure keeps the parts made.</p>
-    <label for="library-savedir">Save the ZIP to folder</label>
-    <div class="row picker-row">
-      <input id="library-savedir" type="text" placeholder="blank = download in the browser, e.g. D:\\Novels" />
-      <button type="button" class="secondary browse" data-for="library-savedir">Browse…</button>
+
+    <div class="step-card">
+      <h3><span class="step-no">2</span>How it is packed</h3>
+      <div class="two">
+        <div>
+          <label for="library-perpart">Titles per ZIP</label>
+          <input id="library-perpart" type="number" min="1" step="1" inputmode="numeric"
+                 placeholder="blank = one ZIP, e.g. 500" />
+        </div>
+        <div>
+          <label for="library-savedir">Save to folder</label>
+          <div class="row picker-row">
+            <input id="library-savedir" type="text" placeholder="blank = download it" />
+            <button type="button" class="secondary browse" data-for="library-savedir">Browse…</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint tight">A big library is quicker to make, carry and import in parts
+        (library-part-01-of-NN.zip and on, each with its own index.html). Each part is kept the moment
+        it is finished. A folder on another drive keeps the ZIP off a full system drive.</p>
     </div>
-    <div class="row">
-      <button id="library-export">Make the ZIP</button>
-      <button id="library-zip-stop" class="secondary hidden">Stop</button>
+
+    <div class="step-card result">
+      <h3><span class="step-no">3</span>Make it</h3>
+      <p id="zip-summary" class="summary" role="status">Sign in to see what would go in.</p>
+      <div class="row">
+        <button id="library-export">Make the ZIP</button>
+        <button id="library-zip-stop" class="secondary hidden">Stop</button>
+      </div>
+      <p class="hint hidden" id="library-zip-status" role="status" style="margin:10px 0 0"></p>
     </div>
-    <p class="hint hidden" id="library-zip-status" role="status" style="margin-top:10px"></p>
-    <p class="hint">Includes saved EPUBs, CBZ manga, anime and films, and books inside past export ZIPs, one copy
-      per novel (the most complete one). NSFW is judged by a novel's tags (Adult, Mature, Smut,
-      Ecchi, R-18&hellip;), so an untagged novel always counts as safe. A folder on another
-      drive keeps the ZIP off a full system drive: it is written there and nowhere else.
-      Extract the ZIP and open index.html to browse.</p>
+    <p class="hint">One copy of each title goes in (the most complete one). NSFW is judged by a title's
+      tags (Adult, Mature, Smut, Ecchi, R-18&hellip;), so an untagged one counts as safe. Extract the
+      ZIP and open index.html to browse; import it on another machine under Import books.</p>
     <h3>ZIPs from earlier site downloads</h3>
     <p class="hint">Click one to save it again.</p>
     <div id="library-list"><span class="muted">Sign in to see them.</span></div>
@@ -1009,6 +1082,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     });
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
+    if (name === "zip" && token()) loadZipTitles();
     if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
@@ -1033,6 +1107,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
           loadActiveExports(u && u.id);
           loadActiveDiscoveries(u && u.id);
           loadActiveImports(u && u.id);
+          loadZipTitles();
           loadLibrary(u && u.id);
           loadNotifyConfig();
           loadMove();
@@ -2052,19 +2127,137 @@ _TOOLS_HTML = """<!DOCTYPE html>
       })
       .catch(function (e) { log("Could not download " + name + ": " + e.message + ". It is in " + files[i] + ".", "log-err"); });
   }
+  // ---- what goes in the ZIP: kinds, then titles unticked one by one ----
+  var ZIP_KINDS = ["novel", "manga", "anime", "movie", "tv"];
+  var ZIP_KIND_WORDS = { novel: ["novel", "novels"], manga: ["manga", "manga"], anime: ["anime", "anime"],
+    movie: ["movie", "movies"], tv: ["TV show", "TV shows"] };
+  var zipTitles = [], zipOff = {};  // every title that could go in; the ids unticked
+  function zipKindsTicked() {
+    return Array.prototype.slice.call(document.querySelectorAll("#zip-kinds input:checked"))
+      .map(function (box) { return box.value; });
+  }
+  // a title the choices above the list let in (its own tick aside)
+  function zipLetIn(t, kinds) {
+    var nsfw = document.getElementById("library-nsfw").value;
+    if (kinds.indexOf(t.kind) < 0) return false;
+    if (nsfw === "exclude" && t.nsfw) return false;
+    if (nsfw === "only" && !t.nsfw) return false;
+    if (document.getElementById("library-completeonly").checked && !t.complete) return false;
+    return true;
+  }
+  // what the request says: null means "all of them", so books with no entry here still go in
+  function zipChosen() {
+    var kinds = zipKindsTicked();
+    var inList = zipTitles.filter(function (t) { return zipLetIn(t, kinds); });
+    var ticked = inList.filter(function (t) { return !zipOff[t.id]; });
+    return {
+      kinds: kinds.length === ZIP_KINDS.length ? null : kinds,
+      ids: ticked.length === inList.length ? null : ticked.map(function (t) { return t.id; }),
+      titles: ticked, shown: inList, count: ticked.length
+    };
+  }
+  function renderZip() {
+    var all = {}; ZIP_KINDS.forEach(function (k) { all[k] = 0; });
+    zipTitles.forEach(function (t) { all[t.kind] = (all[t.kind] || 0) + 1; });
+    ZIP_KINDS.forEach(function (k) {
+      var small = document.querySelector('#zip-kinds small[data-count="' + k + '"]');
+      small.textContent = zipTitles.length ? String(all[k]) : "";
+      small.parentNode.classList.toggle("none", zipTitles.length > 0 && !all[k]);
+    });
+    var chosen = zipChosen();
+    var find = document.getElementById("zip-titles-find").value.trim().toLowerCase();
+    var list = document.getElementById("zip-titles");
+    list.innerHTML = "";
+    var shown = chosen.shown.filter(function (t) { return !find || t.title.toLowerCase().indexOf(find) >= 0; });
+    shown.slice(0, 400).forEach(function (t) {
+      var row = document.createElement("label");
+      var box = document.createElement("input"); box.type = "checkbox"; box.checked = !zipOff[t.id];
+      box.addEventListener("change", function () {
+        if (box.checked) delete zipOff[t.id]; else zipOff[t.id] = true;
+        renderZipSummary();
+      });
+      var name = document.createElement("span"); name.className = "name"; name.textContent = t.title;
+      var meta = document.createElement("small");
+      meta.textContent = ZIP_KIND_WORDS[t.kind][0] + (t.size ? " · " + fmtSize(t.size) : "") +
+        (t.complete ? "" : " · " + t.done + " of " + t.total);
+      row.appendChild(box); row.appendChild(name); row.appendChild(meta);
+      list.appendChild(row);
+    });
+    if (!shown.length) {
+      var none = document.createElement("span"); none.className = "muted";
+      none.textContent = !zipTitles.length ? "Nothing is downloaded yet."
+        : find ? "No title like that among the kinds ticked." : "No title fits what is ticked above.";
+      list.appendChild(none);
+    } else if (shown.length > 400) {
+      var more = document.createElement("span"); more.className = "muted";
+      more.textContent = count(shown.length - 400) + " more are not listed: find them by name.";
+      list.appendChild(more);
+    }
+    list._shown = shown;
+    renderZipSummary();
+  }
+  function renderZipSummary() {
+    var chosen = zipChosen();
+    document.getElementById("zip-titles-count").textContent = zipTitles.length
+      ? "(" + count(chosen.count) + " of " + count(chosen.shown.length) + " ticked)" : "";
+    var line = document.getElementById("zip-summary");
+    if (!zipTitles.length) { line.textContent = "Nothing is downloaded yet: there is nothing to put in a ZIP."; return; }
+    if (!chosen.count) { line.textContent = "Nothing is chosen: tick a kind above, or some titles."; return; }
+    var per = {}, video = 0;
+    chosen.titles.forEach(function (t) { per[t.kind] = (per[t.kind] || 0) + 1; video += t.size || 0; });
+    var parts = ZIP_KINDS.filter(function (k) { return per[k]; })
+      .map(function (k) { return count(per[k]) + " " + ZIP_KIND_WORDS[k][per[k] === 1 ? 0 : 1]; });
+    var each = parseInt(document.getElementById("library-perpart").value, 10) || 0;
+    var zips = each && chosen.count > each ? Math.ceil(chosen.count / each) : 1;
+    line.innerHTML = "";
+    var b = document.createElement("b"); b.textContent = count(chosen.count) + (chosen.count === 1 ? " title" : " titles");
+    line.appendChild(b);
+    line.appendChild(document.createTextNode(" will go in: " + parts.join(", ") +
+      (video ? ", with " + fmtSize(video) + " of video" : "") +
+      (zips > 1 ? ", in " + zips + " ZIPs" : "") + "."));
+  }
+  function loadZipTitles() {
+    api("/admin/library/titles", { method: "GET" })
+      .then(function (r) { zipTitles = (r && r.titles) || []; renderZip(); })
+      .catch(function () {
+        document.getElementById("zip-summary").textContent =
+          "What is in the library could not be read just now. The ZIP can still be made: it takes everything of the kinds ticked.";
+      });
+  }
+  document.getElementById("zip-kinds").addEventListener("change", renderZip);
+  ["library-nsfw", "library-completeonly"].forEach(function (id) {
+    document.getElementById(id).addEventListener("change", renderZip);
+  });
+  document.getElementById("library-perpart").addEventListener("input", renderZipSummary);
+  document.getElementById("zip-titles-find").addEventListener("input", renderZip);
+  function zipTickShown(on) {
+    (document.getElementById("zip-titles")._shown || []).forEach(function (t) {
+      if (on) delete zipOff[t.id]; else zipOff[t.id] = true;
+    });
+    renderZip();
+  }
+  document.getElementById("zip-titles-all").addEventListener("click", function () { zipTickShown(true); });
+  document.getElementById("zip-titles-none").addEventListener("click", function () { zipTickShown(false); });
+
   function loadZip() {
     api("/admin/library/zip", { method: "GET" }).then(showZip).catch(function () {});
   }
   document.getElementById("library-export").addEventListener("click", function () {
     if (!requireAuth()) return;
+    var chosen = zipChosen();
+    if (zipTitles.length && !chosen.count) {
+      log("Nothing is chosen to go in the ZIP: tick a kind, or some titles.", "log-err");
+      return;
+    }
     var body = {
       save_dir: document.getElementById("library-savedir").value.trim() || null,
       nsfw: document.getElementById("library-nsfw").value,
       complete_only: document.getElementById("library-completeonly").checked,
-      video: document.getElementById("library-video").value,
+      kinds: chosen.kinds,
+      novel_ids: chosen.ids,
       per_part: parseInt(document.getElementById("library-perpart").value, 10) || null
     };
-    log("Packing all saved books and an offline index… progress shows under the button.", "log-info");
+    log("Packing " + (chosen.count ? count(chosen.count) + " title(s)" : "the library") + " and a page to browse them… progress shows under the button.", "log-info");
     api("/admin/library/zip", { method: "POST", body: JSON.stringify(body) })
       .then(function (z) { zipSeen = z.started_at; showZip(z); })
       .catch(function (error) { log("Library ZIP failed: " + error.message, "log-err"); });
