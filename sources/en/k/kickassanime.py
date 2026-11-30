@@ -100,7 +100,8 @@ class KickAssAnimeCrawler(LegacyCrawler):
         if poster:
             self.novel_cover = f"{home}/image/poster/{poster}.webp"
         self.novel_synopsis = show.get("synopsis") or ""
-        self.novel_tags = list(dict.fromkeys(["Anime"] + list(show.get("genres") or [])))
+        kind = ["Movie"] if str(show.get("type") or "").lower() == "movie" else []
+        self.novel_tags = list(dict.fromkeys(["Anime"] + kind + list(show.get("genres") or [])))
         self.novel_status = _STATUS.get(str(show.get("status") or ""))
         if show.get("title") and show.get("title") != self.novel_title:
             self.novel_alt_titles = [show["title"]]
