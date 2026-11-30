@@ -145,10 +145,47 @@ class ImportStats:
     size_read: int = 0
     size_now: int = 0  # bytes of the book being read now, added once it is done
     reasons: Dict[str, int] = field(default_factory=dict)
+    # for each reason, the first few files it happened to and what the first
+    # one's error said: "938 file(s) could not be read" told nobody which or why
+    examples: Dict[str, List[str]] = field(default_factory=dict)
+    said: Dict[str, str] = field(default_factory=dict)
 
-    def fail(self, reason: str) -> None:
+    def fail(self, reason: str, name: str = "", why: str = "") -> None:
         self.failed += 1
         self.reasons[reason] = self.reasons.get(reason, 0) + 1
+        names = self.examples.setdefault(reason, [])
+        if name and len(names) < FAIL_EXAMPLES:
+            names.append(name)
+        if why and reason not in self.said:
+            self.said[reason] = why[:300]
+
+    def fail_report(self) -> List[Dict[str, Any]]:
+        """Why files could not be read, most often first, in words for the page."""
+        return [
+            {
+                "reason": reason,
+                "count": count,
+                "meaning": FAIL_MEANINGS.get(reason, ""),
+                "said": self.said.get(reason, ""),
+                "examples": self.examples.get(reason, []),
+            }
+            for reason, count in sorted(self.reasons.items(), key=lambda item: -item[1])
+        ]
+
+
+FAIL_EXAMPLES = 3
+# what a reason means, for the ones that have a name of their own
+FAIL_MEANINGS: Dict[str, str] = {
+    "TooLarge": "bigger than 8 GB, too big to be an e-book",
+    "Unreadable or empty": "not a book this app can read: cut short, empty, or a file of "
+    "another kind that is only named like one",
+    "NotImplementedError": "packed in a way this app cannot unpack (the ZIP was made by "
+    "another program: unzip it and import the books themselves)",
+    "BadZipFile": "damaged, or not the e-book its name says it is",
+    "OperationalError": "the library's database was busy or could not be written",
+    "PermissionError": "Windows would not let the app write it (in use, or no access)",
+    "OSError": "could not be read or written on the drive (full, unplugged, or a path too long)",
+}
 
 
 ProgressFn = Callable[[str, "ImportStats"], None]
@@ -220,7 +257,7 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                 continue
             if info.file_size > MAX_MEMBER_BYTES:
                 logger.warning(f"Skipping {info.filename}: too large to be an ebook")
-                stats.fail("TooLarge")
+                stats.fail("TooLarge", info.filename)
                 continue
             payload: Payload
             try:
@@ -232,7 +269,7 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                     payload = zf.read(info)
             except Exception as e:
                 logger.warning(f"Could not read {info.filename}: {e}")
-                stats.fail(type(e).__name__)
+                stats.fail(type(e).__name__, info.filename, str(e))
                 continue
             yield member, payload, member_fmt
             if isinstance(payload, Path):
@@ -1039,7 +1076,7 @@ def import_book(
         # A format that is read, and this file could not be (cut short, no
         # pages): it used to become an empty novel named after the file,
         # counted as new, beside the real one.
-        stats.fail("Unreadable or empty")
+        stats.fail("Unreadable or empty", member)
         return
     if book is None:
         # The text cannot be recovered from this format, but the file is still
@@ -1106,7 +1143,7 @@ def import_archive(
             raise
         except Exception as e:
             logger.warning(f"Could not import {member}: {e}", exc_info=True)
-            stats.fail(type(e).__name__)
+            stats.fail(type(e).__name__, member, str(e))
         stats.read += 1
         stats.size_read += stats.size_now
         stats.size_now = 0
