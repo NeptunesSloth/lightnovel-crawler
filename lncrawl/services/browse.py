@@ -18,7 +18,7 @@ from ..core.request_budget import CrawlTimeoutError, request_budget
 from ..dao import Chapter, User
 from ..exceptions import AbortedException
 
-KINDS = ("anime", "manga", "novels")
+KINDS = ("anime", "movies", "manga", "novels")
 
 # A search, a list or a series' details given up on after this long, saying why.
 # The site's requests share its turns with any download from it, so a site
@@ -45,12 +45,14 @@ RESULTS_MOST = 60
 
 def _kind(crawler: Any) -> str:
     if getattr(crawler, "has_video", False):
-        return "anime"
+        # films and shows are their own shelf; a video source that says nothing is anime
+        kind = str(getattr(crawler, "video_kind", "anime"))
+        return kind if kind in KINDS else "anime"
     return "manga" if getattr(crawler, "has_manga", False) else "novels"
 
 
 def sites() -> List[Dict[str, Any]]:
-    """The sites that can be searched, anime first, then manga, then novels."""
+    """The sites that can be searched: anime, then films and shows, manga, novels."""
     found: List[Dict[str, Any]] = []
     seen = set()  # a site answering at several addresses is listed once
     for source in ctx.sources.list(can_search=True):

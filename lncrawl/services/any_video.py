@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 HEIGHT = 720  # the picture wanted: the tallest offered that is no taller
 # what a page was found to hold is kept this long: a download asks several times
 PROBE_KEEP = 600.0
-_probed: Dict[str, Tuple[float, Optional[Dict[str, Any]]]] = {}
+_probed: Dict[str, Tuple[float, Optional[Dict[str, Any]], str]] = {}
 _lock = Lock()
 
 
@@ -65,6 +65,7 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
         if kept is not None and now - kept[0] < PROBE_KEEP:
             return kept[1]
     found: Optional[Dict[str, Any]] = None
+    reason = ""
     if available():
         import yt_dlp
 
@@ -75,6 +76,10 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
         except Exception as error:
             logger.info(f"No video was found at {url}: {str(error)[:200]}")
             info = None
+            said = str(error).replace("ERROR: ", "")
+            # "the page plays nothing" needs no saying; a site that refused does
+            if "Unsupported URL" not in said:
+                reason = re.sub(r"\s*\(caused by .*$", "", said, flags=re.S)[:240]
         if isinstance(info, dict):
             videos: List[Dict[str, str]] = []
             if info.get("_type") == "playlist":
@@ -99,10 +104,17 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
                     "videos": videos,
                 }
     with _lock:
-        _probed[url] = (now, found)
-        for old in [key for key, (at, _) in _probed.items() if now - at > PROBE_KEEP]:
+        _probed[url] = (now, found, reason)
+        for old in [key for key, kept_at in _probed.items() if now - kept_at[0] > PROBE_KEEP]:
             _probed.pop(old, None)
     return found
+
+
+def why_not(url: str) -> str:
+    """Why the last look at ``url`` found no video, when the site said: it refused, it was down."""
+    with _lock:
+        kept = _probed.get(url)
+    return kept[2] if kept is not None else ""
 
 
 def save(url: str, target: Path, signal: Optional[Event] = None) -> None:

@@ -596,6 +596,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       them all in full with one button. Looking adds nothing to your library.</p>
     <div class="pick-kinds" role="group" aria-label="What to look for">
       <button type="button" data-kind="anime" aria-pressed="true">Anime</button>
+      <button type="button" data-kind="movies" aria-pressed="false">Movies and TV</button>
       <button type="button" data-kind="manga" aria-pressed="false">Manga</button>
       <button type="button" data-kind="novels" aria-pressed="false">Novels</button>
     </div>
@@ -2931,7 +2932,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     api("/admin/browse/sites").then(function (sites) {
       pick.sites = sites || [];
       var kept = ""; try { kept = localStorage.getItem("lncrawl_pick_kind") || ""; } catch (e) {}
-      pickKind(kept === "manga" || kept === "novels" ? kept : "anime");
+      pickKind(kept === "manga" || kept === "novels" || kept === "movies" ? kept : "anime");
     }).catch(function (e) { pickNote("Could not list the sites: " + e.message); });
   }
   function pickNote(text) { document.getElementById("pick-note").textContent = text || ""; }
@@ -3078,7 +3079,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     pickNote("Reading it from the site…");
     api("/admin/browse/look?url=" + encodeURIComponent(url)).then(function (series) {
       pick.series = series;
-      var anime = series.kind === "anime", word = anime ? "episode" : "chapter";
+      var anime = series.kind === "anime" || series.kind === "movies", word = anime ? "episode" : "chapter";
       var have = (series.have && series.have.downloaded) || [];
       document.getElementById("pick-detail").classList.remove("hidden");
       pickArt(document.getElementById("pick-cover"), series.title, series.cover, site);

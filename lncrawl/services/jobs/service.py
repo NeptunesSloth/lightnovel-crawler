@@ -928,9 +928,16 @@ class JobService:
                 )
         if not by_site and not watched:
             if unknown:
+                from .. import any_video
+
+                said = any_video.why_not(unknown[0])
                 raise ServerErrors.no_novels_to_download.with_extra(
                     f"The app cannot download from {', '.join(unknown[:3])}: no source for that "
-                    "site, and no video was found on the page"
+                    + (
+                        f"site, and the page would not give its video ({said})"
+                        if said
+                        else "site, and no video was found on the page"
+                    )
                 )
             raise ServerErrors.no_novels_to_download
         return watched + [

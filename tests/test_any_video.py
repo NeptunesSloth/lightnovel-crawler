@@ -83,6 +83,19 @@ class WhatAPagePlaysTests(unittest.TestCase):
         with patch("yt_dlp.YoutubeDL", side_effect=AssertionError("asked again")):
             self.assertIsNone(any_video.probe("https://x.example/words"))
 
+    def test_a_site_that_refused_is_told_from_a_page_that_plays_nothing(self) -> None:
+        refused = RuntimeError(
+            "ERROR: [site] x: HTTP Error 429: Too many requests (caused by <HTTPError>)"
+        )
+        with patch("yt_dlp.YoutubeDL.extract_info", side_effect=refused):
+            self.assertIsNone(any_video.probe("https://x.example/busy"))
+        self.assertEqual(
+            any_video.why_not("https://x.example/busy"),
+            "[site] x: HTTP Error 429: Too many requests",
+        )
+        any_video.probe("https://x.example/words")
+        self.assertEqual(any_video.why_not("https://x.example/words"), "")
+
     def test_subtitles_kept_beside_a_video_are_its_players_tracks(self) -> None:
         with TemporaryDirectory() as temp:
             video = Path(temp) / "000003.mp4"
