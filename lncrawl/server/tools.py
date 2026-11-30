@@ -624,6 +624,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <input id="import-files" type="file" multiple
            accept=".zip,.epub,.cbz,.pdf,.docx,.mobi,.azw3,.fb2,.rtf,.txt"
            style="display:none" />
+    <div id="upload-status" class="muted"></div>
     <div id="import-status" class="muted"></div>
     <h3>A big ZIP already on this computer</h3>
     <p class="hint">Choose it here instead of dropping it: it is read where it is, with nothing
@@ -993,6 +994,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
           window._lncrawlIsAdmin = !!(u && u.role === "admin");
           loadActiveExports(u && u.id);
           loadActiveDiscoveries(u && u.id);
+          loadActiveImports(u && u.id);
           loadLibrary(u && u.id);
           loadNotifyConfig();
           loadMove();
@@ -1647,6 +1649,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   var dropZone = document.getElementById("drop-zone");
   var importInput = document.getElementById("import-files");
   var importStatus = document.getElementById("import-status");
+  var uploadStatus = document.getElementById("upload-status");
 
   function dragHasFiles(e) {
     var types = (e.dataTransfer && e.dataTransfer.types) || [];
@@ -1688,22 +1691,93 @@ _TOOLS_HTML = """<!DOCTYPE html>
     importInput.value = "";
   });
 
+  // Imports being watched, by job id: one line each under the drop zone. The
+  // page used to forget an import as soon as it was reloaded or reopened, and a
+  // big archive takes hours, so the ones still under way are found again.
+  var importLines = {};
+  function importLine(id) {
+    var line = importLines[id];
+    if (!line) {
+      line = document.createElement("div");
+      line.className = "import-line";
+      line.innerHTML = '<div class="import-text"></div><progress max="1" value="0" style="width:100%"></progress>';
+      importStatus.appendChild(line);
+      importLines[id] = line;
+    }
+    return line;
+  }
+  function dropImportLine(id) {
+    var line = importLines[id];
+    if (line && line.parentNode) line.parentNode.removeChild(line);
+    delete importLines[id];
+  }
+  function fmtDuration(seconds) {
+    seconds = Math.max(0, Math.round(seconds));
+    var h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
+    if (h) return h + " h " + m + " min";
+    if (m) return m + " min";
+    return seconds + " s";
+  }
+  function importProgressText(job, ex, name) {
+    var status = statusName(job.status);
+    if (status === "PENDING") {
+      return { text: name + ": waiting to start — other jobs are ahead of it. It starts on its own.", part: null };
+    }
+    var seen = (ex.imported || 0) + (ex.updated || 0);
+    var totals = seen + " novel(s), " + (ex.chapters || 0) + " chapters so far" +
+      (ex.failed ? ", " + ex.failed + " could not be read" : "");
+    if (!ex.books) {
+      return { text: name + ": opening the archive and counting the books in it… " + totals, part: null };
+    }
+    // by bytes when known: books differ in size by thousands of times
+    var part = ex.books_size ? (ex.books_size_read || 0) / ex.books_size : (ex.books_read || 0) / ex.books;
+    part = Math.min(1, Math.max(0, part));
+    var text = name + ": " + (part * 100).toFixed(1) + "%";
+    if (ex.books_size) text += " (" + (fmtSize(ex.books_size_read) || "0 MB") + " of " + fmtSize(ex.books_size) + ")";
+    text += " — book " + Math.min(ex.books, (ex.books_read || 0) + 1) + " of " + ex.books;
+    var started = job.started_at ? job.started_at : null;  // ms since the epoch
+    if (started && part > 0.002) {
+      var spent = (Date.now() - started) / 1000;
+      if (spent > 30) text += ", about " + fmtDuration(spent * (1 - part) / part) + " left";
+    }
+    text += ". " + totals + (ex.current ? ". Now: " + ex.current : "");
+    return { text: text, part: part };
+  }
+
+  // Imports still waiting or under way, watched again after a reload.
+  function loadActiveImports(userId) {
+    if (!userId) return;
+    api("/jobs?type=70&is_done=false&limit=20&user_id=" + encodeURIComponent(userId), { method: "GET" })
+      .then(function (page) {
+        ((page && page.items) || []).forEach(function (job) {
+          if (importLines[job.id] || !isActive(statusName(job.status))) return;
+          var ex = job.extra || {};
+          pollImport(job.id, ex.archive_name || "archive", 0);
+        });
+      })
+      .catch(function () { /* the page still works; the import still runs */ });
+  }
+
   function pollImport(id, name, fails) {
+    if (importLines[id]) return;  // already watched: asked again for the same file
+    importLine(id).querySelector(".import-text").textContent = name + ": checking…";
+    watchImport(id, name, fails);
+  }
+  function watchImport(id, name, fails) {
     api("/job/" + id + "?light=true", { method: "GET" })
       .then(function (job) {
         var ex = job.extra || {};
         var status = statusName(job.status);  // a number from the API, a name here
         if (isActive(status)) {
-          var seen = (ex.imported || 0) + (ex.updated || 0);
-          importStatus.textContent = name + ": " +
-            (ex.books ? "book " + Math.min(ex.books, (ex.books_read || 0) + 1) + " of " + ex.books +
-              " (" + Math.floor(100 * (ex.books_read || 0) / ex.books) + "%)" + (ex.current ? ", " + ex.current : "")
-              : (ex.current ? "reading " + ex.current : "starting")) +
-            " — " + seen + " novel(s), " + (ex.chapters || 0) + " chapters so far";
-          later(function () { pollImport(id, name, 0); }, 2000);
+          var shown = importProgressText(job, ex, name);
+          var line = importLine(id);
+          line.querySelector(".import-text").textContent = shown.text;
+          var bar = line.querySelector("progress");
+          if (shown.part === null) bar.removeAttribute("value"); else bar.value = shown.part;
+          later(function () { watchImport(id, name, 0); }, 2000);
           return;
         }
-        importStatus.textContent = "";
+        dropImportLine(id);
         if (status === "SUCCESS") {
           log("Imported " + name + ": " + (ex.imported || 0) + " new, " +
             (ex.updated || 0) + " updated, " + (ex.chapters || 0) + " chapters.", "log-ok");
@@ -1720,7 +1794,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
         // the import keeps running server-side, so a hiccup is not the end
         var n = (fails || 0) + 1;
         if (n === 1) log("Status check hiccup — still watching the import…", "log-err");
-        later(function () { pollImport(id, name, n); }, n < 10 ? 4000 : 10000);
+        later(function () { watchImport(id, name, n); }, n < 10 ? 4000 : 10000);
       });
   }
 
@@ -1739,8 +1813,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
       if (big.length) {
         files = files.filter(function (f) { return f.size <= BIG_UPLOAD; });
         big.forEach(function (f) {
-          log(f.name + " is " + fmtSize(f.size) + ": too big to upload well (it would be copied twice " +
-            "on the way in). Find it in the window that opened to import it where it is.", "log-info");
+          log(f.name + " (" + fmtSize(f.size) + ") is imported from where it is instead of being uploaded, " +
+            "so nothing is copied: pick it in the window that opened.", "log-info");
         });
         chooseLocalFile("Find " + big[0].name + " (" + fmtSize(big[0].size) + ") and click it: " +
           "it is imported where it is, with nothing copied.");
@@ -1752,7 +1826,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var failed = 0;
     (function next(i) {
       if (i >= files.length) {
-        importStatus.textContent = "";
+        uploadStatus.textContent = "";
         if (failed) log(failed + " of " + files.length + " upload(s) failed — drop those again to retry.", "log-err");
         return;
       }
@@ -1775,7 +1849,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     // boundary, and naming it here without one makes the body unparseable.
     xhr.upload.onprogress = function (e) {
       if (!e.lengthComputable) return;
-      importStatus.textContent = "Uploading " + label + "… " + Math.round((e.loaded / e.total) * 100) + "%";
+      uploadStatus.textContent = "Uploading " + label + "… " + Math.round((e.loaded / e.total) * 100) + "%";
     };
     xhr.onload = function () {
       var res = null;

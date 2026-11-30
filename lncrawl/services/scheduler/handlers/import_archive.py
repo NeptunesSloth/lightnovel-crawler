@@ -68,6 +68,8 @@ class ImportArchiveHandler(BaseHandler):
                 current=member,
                 books=stats.books,
                 books_read=stats.read,
+                books_size=stats.size,
+                books_size_read=stats.size_read,
                 imported=stats.novels,
                 updated=stats.updated,
                 chapters=stats.chapters,
@@ -113,6 +115,8 @@ class ImportArchiveHandler(BaseHandler):
             failed=stats.failed,
             books=stats.books,
             books_read=stats.read,
+            books_size=stats.size,
+            books_size_read=stats.size_read,
             fail_reasons=[{"reason": r, "count": n} for r, n in stats.reasons.items()],
             archive_name=archive_name,
             summary=(

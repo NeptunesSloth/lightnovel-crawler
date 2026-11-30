@@ -253,6 +253,9 @@ class WebSocketErros:
     lsp_session_limit = WebSocketError(status.WS_1013_TRY_AGAIN_LATER, "LSP session limit reached")
 
 
+_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
 def get_exception_handlers():
     def server_error_handler(req: Request, err: ServerError):
         return err.to_response()
@@ -267,9 +270,17 @@ def get_exception_handlers():
 
     def general_exception_handler(req: Request, err: Exception):
         logging.error(repr(err), exc_info=True)
+        # A bare "Internal Server Error" left the person at the app's own
+        # computer with nothing to go on. They can read the log anyway, so they
+        # are shown the reason; anyone else gets only where to find it.
+        host: str = req.client.host if req.client else ""
+        if host in _LOOPBACK:
+            reason: str = f"{type(err).__name__}: {err}".rstrip(": ")[:500]
+        else:
+            reason = "The details are in the server's log (logs/app.log)"
         return JSONResponse(
             status_code=500,
-            content={"error": "Internal Server Error"},
+            content={"error": "Internal Server Error", "detail": reason},
         )
 
     return {
