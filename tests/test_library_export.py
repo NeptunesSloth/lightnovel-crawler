@@ -470,7 +470,9 @@ class LibraryExportApiTests(unittest.TestCase):
         from lncrawl.server.models.library import LibraryExportRequest
 
         folder = Path(self.temp.name) / "ssd"
-        made = export_library_to_folder(body=LibraryExportRequest(save_dir=str(folder), per_part=50))
+        made = export_library_to_folder(
+            body=LibraryExportRequest(save_dir=str(folder), per_part=50)
+        )
         self.assertEqual(Path(made["file"]), folder / "library.zip")
         self.assertEqual((made["books"], made["parts"]), (2, 0))
 
