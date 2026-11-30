@@ -518,7 +518,12 @@ class CrawlerService:
             # hundreds of megabytes arrives its clock stands still. A transfer
             # that stops is caught by the read timeout instead.
             with waiting_turn():
-                if video.get("kind") == "hls":
+                if video.get("kind") == "page":
+                    # whatever the page plays, found and fetched by yt-dlp
+                    from . import any_video
+
+                    any_video.save(str(video["url"]), target, crawler.scraper.signal)
+                elif video.get("kind") == "hls":
                     # a stream of short pieces, joined into one file here
                     from . import hls
 
@@ -538,7 +543,12 @@ class CrawlerService:
                     target.unlink(missing_ok=True)
                     raise EmptyChapterError(f"What came was not a video file: {model.url}")
         name = target.name
-        tracks = self._save_subtitles(crawler, video, target)
+        if video.get("kind") == "page":
+            from .any_video import tracks_beside
+
+            tracks = tracks_beside(target)
+        else:
+            tracks = self._save_subtitles(crawler, video, target)
         model.body = (
             f'<p><video controls preload="metadata" src="videos/{name}">{tracks}</video></p>'
         )

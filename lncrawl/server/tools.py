@@ -446,11 +446,13 @@ _TOOLS_HTML = """<!DOCTYPE html>
   </section>
 
   <section class="pane" data-pane="download">
-    <h2>Download one novel</h2>
+    <h2>Download one title</h2>
     <p class="hint">Paste a novel's link (its page on the site, not the site's home page) and
       press Download. Only that novel is downloaded, every chapter, into your library. Paste
-      several links, one per line, to download a few at once.</p>
-    <label for="one-urls">Novel link(s)</label>
+      several links, one per line, to download a few at once. A link to a page that plays a
+      video works too, from any site: one video comes in as a film, a page of several as a show,
+      to watch in the Reader. Videos behind copy protection cannot be fetched.</p>
+    <label for="one-urls">Link(s)</label>
     <textarea id="one-urls" rows="3" placeholder="https://novelsource.example/book/the-novel"></textarea>
     <div class="row">
       <button id="one-start">Download</button>
@@ -2822,16 +2824,20 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var urls = document.getElementById("one-urls").value.split(/[\\s,]+/).map(function (u) {
       return u.trim();
     }).filter(function (u) { return /^https?:[/][/]/i.test(u); });
-    if (!urls.length) { log("Paste a novel's link first (it starts with https://).", "log-err"); return; }
+    if (!urls.length) { log("Paste a link first (it starts with https://).", "log-err"); return; }
     var home = urls.filter(function (u) { return /^https?:[/][/][^/]+[/]?$/i.test(u); });
     if (home.length) {
-      log("That is a site's home page, not a novel: " + home[0] + ". Open the novel on the site and copy its link, or use Download a whole site below.", "log-err");
+      log("That is a site's home page, not a novel or a video: " + home[0] + ". Open the novel or the video on the site and copy its link, or use Download a whole site below.", "log-err");
       return;
     }
     var btn = this; busy(btn, true);
     api("/job/create/bulk-download", { method: "POST", body: JSON.stringify({ urls: urls }) })
-      .then(function () {
-        log("Downloading " + urls.length + " novel(s) into your library. It carries on by itself; follow it on the Downloads page, and read it in the Reader as chapters arrive.", "log-ok");
+      .then(function (jobs) {
+        // a link no source knows, whose page plays a video: fetched as a film or a show
+        var videos = (jobs || []).filter(function (j) { return j.extra && j.extra.video; }).length;
+        var novels = urls.length - videos;
+        if (videos) log("Fetching the video on " + videos + " page(s) into your library: a film, or a show's episodes. Follow it on the Downloads page, and watch it in the Reader under Movies or TV shows.", "log-ok");
+        if (novels > 0) log("Downloading " + novels + " novel(s) into your library. It carries on by itself; follow it on the Downloads page, and read it in the Reader as chapters arrive.", "log-ok");
         document.getElementById("one-urls").value = "";
       })
       .catch(function (e) { log("Could not start the download: " + e.message, "log-err"); })

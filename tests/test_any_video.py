@@ -1,0 +1,147 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import test_novel_repair
+
+from lncrawl.core.any_video_crawler import AnyVideoCrawler
+from lncrawl.enums import JobType
+from lncrawl.exceptions import ServerError
+from lncrawl.services import any_video
+
+FILM = {
+    "title": "A Film",
+    "synopsis": "About it.",
+    "cover": "https://x.example/poster.jpg",
+    "videos": [{"title": "A Film", "url": "https://x.example/film"}],
+}
+SHOW = {
+    "title": "A Show",
+    "synopsis": "",
+    "cover": "",
+    "videos": [
+        {"title": "The Pilot", "url": "https://x.example/show/1"},
+        {"title": "", "url": "https://x.example/show/2"},
+    ],
+}
+
+
+class FakeYoutubeDL:
+    """yt-dlp answering as it does for a page of one video, of several, and of none."""
+
+    pages = {
+        "https://x.example/film": {"title": "A Film (1)", "extractor": "html5", "description": "D"},
+        "https://x.example/show": {
+            "_type": "playlist",
+            "title": "A Show",
+            "entries": [
+                {"title": "The Pilot", "url": "https://x.example/show/1"},
+                {"url": "https://x.example/show/2"},
+            ],
+        },
+    }
+
+    def __init__(self, options):
+        self.options = options
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def extract_info(self, url, download=False):
+        if url not in self.pages:
+            raise RuntimeError(f"Unsupported URL: {url}")
+        return dict(self.pages[url])
+
+
+class WhatAPagePlaysTests(unittest.TestCase):
+    def setUp(self) -> None:
+        any_video._probed.clear()
+        patcher = patch("yt_dlp.YoutubeDL", FakeYoutubeDL)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_one_video_is_a_film_under_the_pages_title(self) -> None:
+        found = any_video.probe("https://x.example/film")
+        assert found is not None
+        self.assertEqual((found["title"], found["synopsis"]), ("A Film", "D"))  # not "A Film (1)"
+        self.assertEqual([v["url"] for v in found["videos"]], ["https://x.example/film"])
+
+    def test_a_page_of_several_is_a_show_with_its_episodes_in_order(self) -> None:
+        found = any_video.probe("https://x.example/show")
+        assert found is not None
+        self.assertEqual(
+            [(v["title"], v["url"]) for v in found["videos"]],
+            [("The Pilot", "https://x.example/show/1"), ("Episode 2", "https://x.example/show/2")],
+        )
+
+    def test_a_page_that_plays_nothing_is_none_and_is_not_asked_twice(self) -> None:
+        self.assertIsNone(any_video.probe("https://x.example/words"))
+        with patch("yt_dlp.YoutubeDL", side_effect=AssertionError("asked again")):
+            self.assertIsNone(any_video.probe("https://x.example/words"))
+
+    def test_subtitles_kept_beside_a_video_are_its_players_tracks(self) -> None:
+        with TemporaryDirectory() as temp:
+            video = Path(temp) / "000003.mp4"
+            video.write_bytes(b"v")
+            (Path(temp) / "000003.en.vtt").write_text("WEBVTT\n")
+            (Path(temp) / "000004.en.vtt").write_text("WEBVTT\n")  # another episode's
+            tracks = any_video.tracks_beside(video)
+        self.assertIn('src="videos/000003.en.vtt" default', tracks)
+        self.assertNotIn("000004", tracks)
+
+
+class FromALinkTests(unittest.TestCase):
+    """A link no source knows, whose page plays a video, is fetched as a film or a show."""
+
+    def test_the_crawler_lists_a_film_as_one_episode_tagged_movie(self) -> None:
+        crawler = AnyVideoCrawler(origin="https://x.example")
+        crawler.novel_url = "https://x.example/film"
+        with patch.object(any_video, "probe", return_value=FILM):
+            crawler.read_novel_info()
+        self.assertEqual((crawler.novel_title, crawler.novel_tags), ("A Film", ["Movie"]))
+        self.assertEqual(
+            [(c.title, c.url) for c in crawler.chapters], [("A Film", "https://x.example/film")]
+        )
+        chapter = crawler.chapters[0]
+        crawler.download_chapter_body(chapter)
+        self.assertEqual(chapter["video"], {"kind": "page", "url": "https://x.example/film"})
+
+    def test_the_crawler_lists_a_show_by_its_episodes_tagged_tv_show(self) -> None:
+        crawler = AnyVideoCrawler(origin="https://x.example")
+        crawler.novel_url = "https://x.example/show"
+        with patch.object(any_video, "probe", return_value=SHOW):
+            crawler.read_novel_info()
+        self.assertEqual(crawler.novel_tags, ["TV Show"])
+        self.assertEqual([c.title for c in crawler.chapters], ["The Pilot", "Episode 2"])
+
+    def test_a_pasted_link_with_no_source_is_downloaded_when_its_page_plays_a_video(self) -> None:
+        fixture = test_novel_repair.NovelRepairTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        ctx = fixture.ctx
+
+        def no_source(domain):
+            raise ServerError(404, "No crawler")
+
+        ctx.sources.get_domain = lambda url: url.split("/")[2]
+        ctx.sources.get_source = no_source
+        found = {"https://x.example/film": FILM}
+        with patch.object(any_video, "probe", side_effect=lambda url: found.get(url)):
+            jobs = ctx.jobs.bulk_download(
+                fixture.user, ["https://x.example/film", "https://x.example/words"]
+            )
+            self.assertEqual(
+                [(j.type, j.extra) for j in jobs],
+                [(JobType.FULL_NOVEL, {"url": "https://x.example/film", "video": True})],
+            )
+            with self.assertRaises(ServerError) as refused:
+                ctx.jobs.bulk_download(fixture.user, ["https://x.example/words"])
+        self.assertIn("no video was found on the page", str(refused.exception.extra))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -908,13 +908,32 @@ class JobService:
         # each site's novels go most popular first, where their places are known.
         for site, site_urls in by_site.items():
             by_site[site] = self._by_rank(site_urls)
-        if not by_site:
+        # A link no source knows may still be a page that plays a video: a film,
+        # or a show's episodes. Each is fetched as a title of its own.
+        watched: List[Job] = []
+        if unknown:
+            from .. import any_video
+
+            for url in list(unknown):
+                if any_video.probe(url) is None:
+                    continue
+                unknown.remove(url)
+                watched.append(
+                    self._create(
+                        user=user,
+                        data={"url": url, "video": True},
+                        parent_id=parent_id,
+                        type=JobType.FULL_NOVEL,
+                    )
+                )
+        if not by_site and not watched:
             if unknown:
                 raise ServerErrors.no_novels_to_download.with_extra(
-                    f"The app cannot download from {', '.join(unknown[:3])}: no source for that site"
+                    f"The app cannot download from {', '.join(unknown[:3])}: no source for that "
+                    "site, and no video was found on the page"
                 )
             raise ServerErrors.no_novels_to_download
-        return [
+        return watched + [
             self.export_source(
                 user,
                 site_urls[0],

@@ -1,0 +1,181 @@
+"""The video on a web page, for a link no source of this app was written for.
+
+yt-dlp finds what a page plays (it knows a great many sites, and reads a plain
+page's own ``<video>``) and fetches it. A page with one video is a film; one
+that lists several is a show, each an episode. What is fetched is kept in the
+library as an anime's episodes are, so the Reader plays it with no connection.
+
+It does not get past copy protection, and nothing here tries to.
+"""
+
+import logging
+from pathlib import Path
+import re
+from threading import Event, Lock
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+from ..exceptions import AbortedException
+
+logger = logging.getLogger(__name__)
+
+HEIGHT = 720  # the picture wanted: the tallest offered that is no taller
+# what a page was found to hold is kept this long: a download asks several times
+PROBE_KEEP = 600.0
+_probed: Dict[str, Tuple[float, Optional[Dict[str, Any]]]] = {}
+_lock = Lock()
+
+
+class _Quiet:
+    """yt-dlp's messages, kept out of the console: errors are raised, and reported by the job."""
+
+    def debug(self, message: str) -> None:
+        pass
+
+    def warning(self, message: str) -> None:
+        pass
+
+    def error(self, message: str) -> None:
+        logger.info(f"yt-dlp: {message}")
+
+
+def available() -> bool:
+    try:
+        import yt_dlp  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
+def _options(**more: Any) -> Dict[str, Any]:
+    options: Dict[str, Any] = {"quiet": True, "no_warnings": True, "logger": _Quiet()}
+    options.update(more)
+    return options
+
+
+def probe(url: str) -> Optional[Dict[str, Any]]:
+    """What ``url`` plays: its title and its videos in order, or None if it plays nothing.
+
+    ``{"title", "synopsis", "cover", "videos": [{"title", "url"}]}``; one video
+    is a film, several the episodes of a show.
+    """
+    now = time.monotonic()
+    with _lock:
+        kept = _probed.get(url)
+        if kept is not None and now - kept[0] < PROBE_KEEP:
+            return kept[1]
+    found: Optional[Dict[str, Any]] = None
+    if available():
+        import yt_dlp
+
+        try:
+            flat: Any = _options(extract_flat="in_playlist", skip_download=True)
+            with yt_dlp.YoutubeDL(flat) as ydl:
+                info: Any = ydl.extract_info(url, download=False)
+        except Exception as error:
+            logger.info(f"No video was found at {url}: {str(error)[:200]}")
+            info = None
+        if isinstance(info, dict):
+            videos: List[Dict[str, str]] = []
+            if info.get("_type") == "playlist":
+                entries: List[Any] = list(info.get("entries") or [])
+                for index, entry in enumerate(entries, start=1):
+                    address = isinstance(entry, dict) and (
+                        entry.get("url") or entry.get("webpage_url")
+                    )
+                    if address:
+                        title = str(entry.get("title") or "").strip() or f"Episode {index}"
+                        videos.append({"title": title, "url": str(address)})
+            else:
+                videos.append({"title": str(info.get("title") or "").strip(), "url": url})
+                # a plain page's one video is numbered by yt-dlp: "A Film (1)"
+                if info.get("extractor") in ("html5", "generic"):
+                    info["title"] = re.sub(r"\s\(1\)$", "", str(info.get("title") or ""))
+            if videos:
+                found = {
+                    "title": str(info.get("title") or "").strip() or url,
+                    "synopsis": str(info.get("description") or "").strip(),
+                    "cover": str(info.get("thumbnail") or ""),
+                    "videos": videos,
+                }
+    with _lock:
+        _probed[url] = (now, found)
+        for old in [key for key, (at, _) in _probed.items() if now - at > PROBE_KEEP]:
+            _probed.pop(old, None)
+    return found
+
+
+def save(url: str, target: Path, signal: Optional[Event] = None) -> None:
+    """Fetch the video ``url`` plays as the MP4 ``target``, with its subtitles beside it.
+
+    Subtitles land as ``<target's name>.<language>.vtt``, as the library names
+    them. Raises with yt-dlp's own reason when the page will not give its video.
+    """
+    import yt_dlp
+
+    from ..core import transfer
+    from .hls import ffmpeg
+
+    def hook(_progress: Dict[str, Any]) -> None:
+        if signal is not None and signal.is_set():
+            raise AbortedException()
+        transfer.note()  # still arriving: not a hang
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stem = target.with_suffix("")
+    options: Any = _options(
+        format=f"bv*[height<={HEIGHT}]+ba/b[height<={HEIGHT}]/bv*+ba/b",
+        merge_output_format="mp4",
+        outtmpl=f"{stem}.%(ext)s",
+        noplaylist=True,
+        overwrites=True,
+        retries=3,
+        fragment_retries=5,
+        progress_hooks=[hook],
+        writesubtitles=True,
+        subtitleslangs=["en.*", "en"],
+        subtitlesformat="vtt/best",
+        postprocessors=[
+            {"key": "FFmpegSubtitlesConvertor", "format": "vtt"},
+            {"key": "FFmpegVideoRemuxer", "preferedformat": "mp4"},
+        ],
+    )
+    tool = ffmpeg()
+    if tool:
+        options["ffmpeg_location"] = tool
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            ydl.download([url])
+    except AbortedException:
+        raise
+    except Exception as error:
+        if signal is not None and signal.is_set():
+            raise AbortedException() from error
+        raise ValueError(str(error).replace("ERROR: ", "")[:300]) from error
+    if not target.is_file():
+        # it came in a container that would not be made an MP4 by remuxing
+        others = [
+            file
+            for file in target.parent.glob(f"{target.stem}.*")
+            if file.suffix.lower() in (".webm", ".mkv", ".flv", ".mov", ".avi", ".ts")
+        ]
+        if others:
+            from .own_videos import _into_mp4
+
+            try:
+                _into_mp4(others[0], target, signal or Event())
+            finally:
+                others[0].unlink(missing_ok=True)
+
+
+def tracks_beside(target: Path) -> str:
+    """The player's <track> lines for the subtitle files kept beside a video."""
+    tracks = ""
+    for file in sorted(target.parent.glob(f"{target.stem}.*.vtt")):
+        language = file.name[len(target.stem) + 1 : -len(".vtt")].lower()[:8] or "und"
+        first = " default" if not tracks else ""
+        tracks += (
+            f'<track kind="subtitles" srclang="{language}" label="{language}" '
+            f'src="videos/{file.name}"{first}>'
+        )
+    return tracks

@@ -49,7 +49,9 @@ class NovelHandler(BatchHandler):
         if self.signal.is_set():
             raise AbortedException()
 
-        if JobType.ARTIFACT not in added_types:
+        # a film or a show fetched from a page: its episodes are videos, and
+        # an e-book of them would be players with nothing to play
+        if JobType.ARTIFACT not in added_types and not self.job.extra.get("video"):
             ctx.jobs.make_artifact(
                 self.user,
                 novel.id,
