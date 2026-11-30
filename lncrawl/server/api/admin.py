@@ -197,7 +197,13 @@ def library_titles() -> Dict[str, Any]:
         if not done:
             continue  # nothing of it is here to take
         tags = list(tags or [])
-        videos = [file for file in _video_files(novel_id) if file.suffix == ".mp4"]
+        # Only a title tagged as watched has videos to look for: a look in the
+        # folder of each of 3000 novels is seconds on a drive that spins.
+        own = {tag.strip().lower() for tag in tags}
+        watched = bool(own & {"movie", "tv show"}) or "anime" in " ".join(own).split()
+        videos = (
+            [file for file in _video_files(novel_id) if file.suffix == ".mp4"] if watched else []
+        )
         if videos:
             kind = kind_of_tags(tags)
         else:
