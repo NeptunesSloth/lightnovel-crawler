@@ -193,8 +193,10 @@ FAIL_MEANINGS: Dict[str, str] = {
     "BadZipFile": "damaged, or not the e-book its name says it is",
     "OperationalError": "the library's database was busy or could not be written",
     "PermissionError": "Windows would not let the app write it (in use, or no access)",
-    "ZipReadError": "the ZIP itself would not be read at that point (another program "
-    "holding it, a cloud-synced or failing drive)",
+    # Windows gives a drive's read errors (bad sectors, CRC) as errno 13 or 22
+    "ZipReadError": "the ZIP itself would not be read at that point: most often bad "
+    "sectors on the drive it is on (Windows calls a read error 'Permission denied' or "
+    "'Invalid argument'); back that drive up and check its health",
     "SpoolError": "too big to read in memory, and its working copy could not be made",
     "VideoNotStored": "a series some of whose episodes' videos could not be copied in "
     "(import the ZIP again once the drive has room)",
