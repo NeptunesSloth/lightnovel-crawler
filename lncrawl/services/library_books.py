@@ -15,6 +15,7 @@ import sqlmodel as sq
 from ..context import ctx
 from ..dao import Artifact, Chapter, Novel
 from ..enums import OutputFormat
+from .library_videos import has_videos
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,10 @@ def novels_needing_books(complete_only: bool, only: Optional[str] = None) -> Lis
             continue
         if books is not None and books.unavailable(novel_id):
             continue  # its chapters are on a drive that is not plugged in
+        if has_videos(novel_id):
+            # an anime or a film: its e-book would be players with no video
+            # behind them. The library ZIP takes the videos themselves.
+            continue
         book = newest.get(novel_id)
         if book is not None and book[0] >= last and ctx.files.exists(book[1]):
             continue  # an e-book with every chapter it has

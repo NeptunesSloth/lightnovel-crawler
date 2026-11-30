@@ -52,6 +52,7 @@ def _build_library(
     per_part: Optional[int] = None,
     part_path: Optional[Callable[[int, int], Path]] = None,
     written: Optional[List[Path]] = None,
+    video: Literal["include", "exclude", "only"] = "include",
 ) -> int:
     """Write the library zip to ``output``, or in parts; the number of books written."""
     from ...dao import Novel
@@ -72,6 +73,7 @@ def _build_library(
         return report.total if report.complete else None
 
     from ...services.library_books import make_missing_books
+    from ...services.library_videos import collect_series
 
     # a library-only download makes no e-books: without this the ZIP held only
     # the novels that happened to have one (189 of 571)
@@ -79,6 +81,9 @@ def _build_library(
     if made or failed:
         ctx.logger.info(f"Library ZIP: made {made} e-book(s), {failed} could not be made")
     drive = ctx.books.folder() if ctx.books.plugged() else None
+    # looked for even when they are left out: a series' old e-book (players
+    # with no video behind them) is known by it, and kept out of the ZIP
+    series = collect_series()
     return build_library_zip(
         ctx.files.resolve("."),
         output,
@@ -93,6 +98,8 @@ def _build_library(
         per_part=per_part,
         part_path=part_path,
         written=written,
+        series=series,
+        video=video,
     )
 
 
@@ -141,7 +148,11 @@ def export_library(
 def export_library_to_folder(body: LibraryExportRequest = Body()) -> Dict[str, Any]:
     """The library zip, written into a folder chosen on this machine and nowhere else."""
     return _zip_into(
-        _zip_folder(body.save_dir), body.nsfw, body.complete_only, per_part=body.per_part
+        _zip_folder(body.save_dir),
+        body.nsfw,
+        body.complete_only,
+        per_part=body.per_part,
+        video=body.video,
     )
 
 
@@ -166,6 +177,7 @@ def _zip_into(
     progress: Optional[Callable[..., None]] = None,
     stop: Optional[Event] = None,
     per_part: Optional[int] = None,
+    video: Literal["include", "exclude", "only"] = "include",
 ) -> Dict[str, Any]:
     output = folder / "library.zip"
     counter = 1
@@ -198,6 +210,7 @@ def _zip_into(
             per_part=per_part,
             part_path=part_path,
             written=written,
+            video=video,
         )
         if not count:
             raise ServerErrors.no_books_to_export
@@ -230,7 +243,9 @@ def start_library_zip(body: LibraryZipRequest = Body()) -> Dict[str, Any]:
     folder = _zip_folder((body.save_dir or "").strip() or None)
 
     def work(progress: Callable[..., None], stop: Event) -> Dict[str, Any]:
-        return _zip_into(folder, body.nsfw, body.complete_only, progress, stop, body.per_part)
+        return _zip_into(
+            folder, body.nsfw, body.complete_only, progress, stop, body.per_part, body.video
+        )
 
     try:
         return ctx.library_zip.start(work)

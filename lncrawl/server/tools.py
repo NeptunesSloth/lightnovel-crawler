@@ -646,11 +646,21 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <input id="library-completeonly" type="checkbox" />
       <label for="library-completeonly" style="margin:0">Only fully downloaded novels (every chapter downloaded)</label>
     </div>
+    <label for="library-video">Anime and films</label>
+    <select id="library-video">
+      <option value="include" selected>Include them (the videos, subtitles and all)</option>
+      <option value="exclude">Leave them out (books only)</option>
+      <option value="only">Only anime and films</option>
+    </select>
+    <p class="hint" style="margin-top:4px">A series goes in as its video files, to be watched again
+      after importing the ZIP on another machine. Videos are many times the size of books:
+      leave them out for a small ZIP, or make them a ZIP of their own.</p>
     <label for="library-perpart">Novels per ZIP</label>
     <input id="library-perpart" type="number" min="1" step="1" inputmode="numeric"
            placeholder="blank = one ZIP of everything, e.g. 500" />
     <p class="hint" style="margin-top:4px">A big library is quicker to make, carry and import in parts:
       500 novels a ZIP gives library-part-01-of-NN.zip, part-02 and on, each with its own index.html.
+      An anime or a film counts as one, whatever its size.
       Each part is kept the moment it is finished, so stopping or a failure keeps the parts made.</p>
     <label for="library-savedir">Save the ZIP to folder</label>
     <div class="row picker-row">
@@ -662,7 +672,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <button id="library-zip-stop" class="secondary hidden">Stop</button>
     </div>
     <p class="hint hidden" id="library-zip-status" role="status" style="margin-top:10px"></p>
-    <p class="hint">Includes saved EPUBs, CBZ manga and books inside past export ZIPs, one copy
+    <p class="hint">Includes saved EPUBs, CBZ manga, anime and films, and books inside past export ZIPs, one copy
       per novel (the most complete one). NSFW is judged by a novel's tags (Adult, Mature, Smut,
       Ecchi, R-18&hellip;), so an untagged novel always counts as safe. A folder on another
       drive keeps the ZIP off a full system drive: it is written there and nowhere else.
@@ -1952,12 +1962,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
         }
         var files = z.files || [z.file];
         if (files.length > 1) {
-          log("Library ZIP made in " + files.length + " parts: " + z.books + " book(s), " + fmtSize(z.size) + "." +
+          log("Library ZIP made in " + files.length + " parts: " + z.books + " title(s), " + fmtSize(z.size) + "." +
             leftOutNote(z.left_out) + (exports ? " Downloading them now, one after another." :
               " Saved to " + parentOf(files[0]) + " as " + nameOf(files[0]) + " to " + nameOf(files[files.length - 1]) + ".") +
             " Each one is extracted and imported on its own.", "log-ok");
         } else {
-          log("Library ZIP made: " + z.books + " book(s), " + fmtSize(z.size) + "." + leftOutNote(z.left_out) +
+          log("Library ZIP made: " + z.books + " title(s), " + fmtSize(z.size) + "." + leftOutNote(z.left_out) +
             (exports ? " Downloading it now." : " Saved to " + z.file + ".") + " Extract it and open index.html to browse.", "log-ok");
         }
         if (exports) downloadZipParts(files, 0);
@@ -2005,6 +2015,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       save_dir: document.getElementById("library-savedir").value.trim() || null,
       nsfw: document.getElementById("library-nsfw").value,
       complete_only: document.getElementById("library-completeonly").checked,
+      video: document.getElementById("library-video").value,
       per_part: parseInt(document.getElementById("library-perpart").value, 10) || null
     };
     log("Packing all saved books and an offline index… progress shows under the button.", "log-info");

@@ -47,6 +47,7 @@ from ..dao import Artifact, Chapter, ChapterImage, Novel, OutputFormat
 from ..exceptions import AbortedException
 from ..utils.file_tools import atomic_write, safe_filename
 from ..utils.url_tools import extract_host
+from .series_format import RE_VIDEO_FILE, SERIES_FILE, SERIES_FORMAT, VIDEO_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +155,23 @@ class ImportStats:
 ProgressFn = Callable[[str, "ImportStats"], None]
 
 
+@dataclass
+class SeriesInZip:
+    """An anime or a film in a library ZIP: its folder there, read while the ZIP is open."""
+
+    archive: zipfile.ZipFile
+    folder: str  # "videos/<title>", as the ZIP names it
+    members: List[zipfile.ZipInfo]  # every file in that folder
+
+
+def _series_folder(info: zipfile.ZipInfo) -> Optional[str]:
+    """The series folder a ZIP entry is in ("videos/<title>"), if it is in one."""
+    parts = info.filename.replace("\\", "/").split("/")
+    if len(parts) == 3 and parts[0] == VIDEO_DIR and parts[1] and not info.is_dir():
+        return f"{parts[0]}/{parts[1]}"
+    return None
+
+
 # --------------------------------------------------------------------------- #
 #                              Reading the archive                             #
 # --------------------------------------------------------------------------- #
@@ -201,8 +219,27 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
     spool_root.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(opener) as zf, TemporaryDirectory(dir=spool_root) as spool_dir:
         members = [info for info in zf.infolist() if _is_book_member(info)]
-        stats.books = len(members)
-        stats.size = sum(info.compress_size for info in members)
+        # anime and films: a folder each, known by the file that says what it is
+        series: Dict[str, List[zipfile.ZipInfo]] = {}
+        for info in zf.infolist():
+            folder = _series_folder(info)
+            if folder is not None:
+                series.setdefault(folder, []).append(info)
+        series = {
+            folder: infos
+            for folder, infos in series.items()
+            if any(posixpath.basename(i.filename) == SERIES_FILE for i in infos)
+        }
+        stats.books = len(members) + len(series)
+        stats.size = sum(info.compress_size for info in members) + sum(
+            info.compress_size for infos in series.values() for info in infos
+        )
+        for folder, infos in series.items():
+            if signal.is_set():
+                raise AbortedException()
+            stats.size_read += stats.size_now
+            stats.size_now = sum(info.compress_size for info in infos)
+            yield posixpath.basename(folder), SeriesInZip(zf, folder, infos), None
         for index, info in enumerate(zf.infolist()):
             if signal.is_set():
                 raise AbortedException()
@@ -212,9 +249,9 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                 # one skipped as unreadable is done with all the same
                 stats.size_read += stats.size_now
                 stats.size_now = info.compress_size
-            member = posixpath.basename(info.filename.replace("\\", "/"))
-            if not member or member.startswith(".") or _RE_NOT_A_BOOK.match(member):
+            if not _is_book_member(info):
                 continue
+            member = posixpath.basename(info.filename.replace("\\", "/"))
             member_fmt = format_of(member)
             if not member_fmt:
                 continue
@@ -245,6 +282,8 @@ def _is_book_member(info: zipfile.ZipInfo) -> bool:
     """Whether this entry of an archive is a book to import, by its name alone."""
     if info.is_dir():
         return False
+    if info.filename.replace("\\", "/").startswith(f"{VIDEO_DIR}/"):
+        return False  # a series' files: its series.json is no JSON e-book
     member = posixpath.basename(info.filename.replace("\\", "/"))
     if not member or member.startswith(".") or _RE_NOT_A_BOOK.match(member):
         return False
@@ -1077,6 +1116,116 @@ def import_book(
         stats.updated += 1
 
 
+def import_series(member: str, series: SeriesInZip, stats: ImportStats, signal: Event) -> None:
+    """File an anime or a film from a library ZIP: its episodes' videos, then the episodes.
+
+    The videos are copied first: an episode is marked as here only once its
+    video is, or the Reader would show a player with nothing to play.
+    """
+    by_name = {posixpath.basename(info.filename): info for info in series.members}
+    try:
+        manifest = json.loads(series.archive.read(by_name[SERIES_FILE]).decode("utf-8"))
+    except (KeyError, ValueError, OSError):
+        manifest = None
+    if not isinstance(manifest, dict) or manifest.get("format") != SERIES_FORMAT:
+        stats.fail("Unreadable or empty")
+        return
+
+    def text(key: str) -> Optional[str]:
+        value = manifest.get(key)
+        return value.strip() or None if isinstance(value, str) else None
+
+    book = ParsedBook(
+        title=text("title") or member,
+        source_url=text("url"),
+        authors=text("authors"),
+        synopsis=text("synopsis"),
+        language=text("language"),
+        tags=[tag for tag in manifest.get("tags") or [] if isinstance(tag, str)],
+    )
+    for volume in manifest.get("volumes") or []:
+        if isinstance(volume, dict) and isinstance(volume.get("serial"), int):
+            book.volumes.append((volume["serial"], str(volume.get("title") or "")))
+    addresses: Dict[int, str] = {}  # each episode's own address on its site
+    for episode in manifest.get("episodes") or []:
+        if not isinstance(episode, dict) or not isinstance(episode.get("serial"), int):
+            continue
+        serial = episode["serial"]
+        # one listed whose video is not in the ZIP stays listed, to be fetched later
+        body = str(episode.get("body") or "") if f"{serial:06}.mp4" in by_name else ""
+        volume_serial = episode.get("volume")
+        book.chapters.append(
+            ParsedChapter(
+                serial=serial,
+                title=str(episode.get("title") or f"Episode {serial}"),
+                body=body,
+                volume=volume_serial if isinstance(volume_serial, int) else None,
+            )
+        )
+        addresses[serial] = str(episode.get("url") or "")
+    if not any(chapter.body for chapter in book.chapters):
+        stats.fail("Unreadable or empty")
+        return
+
+    novel, created = _upsert_novel(book, member)
+    if "cover.jpg" in by_name:
+        try:
+            ctx.files.save(novel.cover_file, series.archive.read(by_name["cover.jpg"]))
+        except Exception as e:
+            logger.warning(f"Could not store the cover for {novel.title}: {e}")
+    if book.tags:
+        ctx.tags.insert(book.tags)
+
+    # the episodes whose video is here once this is done: the others are listed, not marked
+    here: Set[int] = set()
+    for name, info in sorted(by_name.items()):
+        if signal.is_set():
+            raise AbortedException()
+        if not RE_VIDEO_FILE.match(name):
+            continue  # only an episode's video and subtitles, under the names they are kept by
+        target = ctx.files.resolve(f"novels/{novel.id}/{VIDEO_DIR}/{name}")
+        try:
+            # one cut short (the app closed, the drive unplugged) is copied again
+            if not (target.is_file() and target.stat().st_size == info.file_size):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with series.archive.open(info) as src, atomic_write(target) as dst:
+                    while True:
+                        if signal.is_set():
+                            raise AbortedException()
+                        chunk = src.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        dst.write(chunk)
+        except AbortedException:
+            raise
+        except Exception as e:
+            logger.warning(f"Could not store {name} of {novel.title}: {e}")
+            continue
+        if name.endswith(".mp4"):
+            here.add(int(name[:6]))
+
+    listed = book.chapters
+    rows = _sync_structure(novel, book, created)
+    # an episode's own address, for a later update from its site to go by
+    with ctx.db.session() as sess:
+        for serial, url in addresses.items():
+            row = rows.get(serial)
+            if row is not None and url and row.url == f"{novel.url}#{serial}":
+                row.url = url
+                sess.merge(row)
+        sess.commit()
+    carried = [chapter for chapter in listed if chapter.body]
+    book.chapters = [chapter for chapter in carried if chapter.serial in here]
+    stats.chapters += _write_chapters(novel, book, rows, signal)
+    if len(book.chapters) < len(carried):
+        stats.fail("VideoNotStored")
+    stats.attached += 1
+    if created:
+        stats.novels += 1
+    else:
+        stats.updated += 1
+
+
 def import_archive(
     source: Payload,
     name: str,
@@ -1101,7 +1250,10 @@ def import_archive(
             raise AbortedException()
         report(member)  # the first says how big the archive is, before any book is done
         try:
-            import_book(member, member_data, fmt, user_id, stats, signal)
+            if isinstance(member_data, SeriesInZip):
+                import_series(member, member_data, stats, signal)
+            elif fmt is not None:
+                import_book(member, member_data, fmt, user_id, stats, signal)
         except AbortedException:
             raise
         except Exception as e:
