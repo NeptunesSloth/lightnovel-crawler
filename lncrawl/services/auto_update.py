@@ -80,8 +80,12 @@ def run(signal=None) -> int:
             )
         try:
             if novels and settings.get("download"):
-                for novel in novels:
-                    ctx.jobs.fetch_latest(user, novel.id)
+                # One download per site with the engine that fills whole
+                # libraries: each novel's chapter list read again, the new
+                # chapters downloaded into the library, no e-book made. It used
+                # to be one job per novel (hundreds on the Downloads page), each
+                # building an EPUB besides.
+                ctx.jobs.bulk_download(user, [n.url for n in novels], refresh_lists=True)
             elif novels:
                 ctx.jobs.fetch_many_novels(user, *(n.url for n in novels), full=False)
         except Exception:

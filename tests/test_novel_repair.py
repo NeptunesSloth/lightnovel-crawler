@@ -105,6 +105,20 @@ class NovelRepairTests(unittest.TestCase):
                 self.assertEqual(discovery.call_count, int(discover))
         return self.ctx.jobs.get(job.id)
 
+    def test_a_check_for_new_chapters_reads_each_chapter_list_again_once(self) -> None:
+        read = []
+        fetch = self.ctx.crawler.fetch_novel
+
+        def counted(user_id, url, *args, **kwargs):
+            read.append(url)
+            return fetch(user_id, url, *args, **kwargs)
+
+        with patch.object(self.ctx.crawler, "fetch_novel", side_effect=counted):
+            self.export_novel(library_only=True)  # the list is here: not read again
+            self.assertEqual(read, [])
+            self.export_novel(library_only=True, refresh_lists=True)
+        self.assertEqual(read, ["https://novelfire.net/book/example"])  # once, not per pass
+
     def test_a_site_that_ranks_its_novels_is_downloaded_from_its_ranking(self) -> None:
         url = "https://novelfire.net/book/example"
         walked = []
