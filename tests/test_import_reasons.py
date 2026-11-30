@@ -108,11 +108,30 @@ class BigBookTests(unittest.TestCase):
                 raise PermissionError(13, "Permission denied")
             return opened(archive, name, *args, **kwargs)
 
-        with patch.object(zipfile.ZipFile, "open", refusing):
+        with (
+            patch.object(importer, "REOPEN_WAIT", 0),
+            patch.object(zipfile.ZipFile, "open", refusing),
+        ):
             stats = importer.import_archive(self.archive, "library.zip")
         (report,) = stats.fail_report()
         self.assertEqual((report["reason"], report["count"]), ("ZipReadError", 3))
         self.assertIn("would not be read", report["meaning"])
+
+    def test_a_zip_whose_file_went_dead_is_opened_again_and_read(self) -> None:
+        dead = set()  # archives whose file "dropped off": every read of them fails
+        opened = zipfile.ZipFile.open
+
+        def flaky(archive, name, *args, **kwargs):
+            member = name.filename if isinstance(name, zipfile.ZipInfo) else name
+            if member == "books/Big Two.txt" and not dead:
+                dead.add(id(archive))  # the drive went away part way
+            if id(archive) in dead:
+                raise PermissionError(13, "Permission denied")
+            return opened(archive, name, *args, **kwargs)
+
+        with patch.object(importer, "REOPEN_WAIT", 0), patch.object(zipfile.ZipFile, "open", flaky):
+            stats = importer.import_archive(self.archive, "library.zip")
+        self.assertEqual((stats.novels, stats.failed), (3, 0))
 
     def test_a_book_stored_as_it_is_is_never_too_large_but_one_packed_small_is(self) -> None:
         packed = self.root / "packed.zip"

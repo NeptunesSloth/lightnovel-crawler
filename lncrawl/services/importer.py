@@ -69,6 +69,8 @@ MAX_MEMBER_BYTES = 8 * 1024 * 1024 * 1024
 # book is tried this many times in a folder, a little longer apart each time.
 SPOOL_TRIES = 3
 SPOOL_WAIT = 0.5
+# how long to wait before opening a ZIP again that stopped being readable
+REOPEN_WAIT = 3.0
 
 # A member above this is copied to a temporary file and read from there rather
 # than held in memory whole.
@@ -315,10 +317,21 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                 continue
             payload: Payload
             try:
-                if info.file_size > SPOOL_BYTES:
-                    payload = spool.copy(zf, info, index, signal)
-                else:
-                    payload = zf.read(info)
+                try:
+                    payload = _read_member(zf, spool, info, index, signal)
+                except Exception as first:
+                    if isinstance(first, AbortedException) or not isinstance(opener, Path):
+                        raise
+                    if isinstance(first, SpoolError) and not first.reading:
+                        raise  # the working copy, not the ZIP: reopening mends nothing
+                    # A drive that dropped off for a moment (a USB disk) leaves the
+                    # open file dead: every later book failed at once. Opened again.
+                    logger.info(f"Reading {info.filename} failed ({first}); opening the ZIP again")
+                    if signal.wait(REOPEN_WAIT):
+                        raise AbortedException() from first
+                    zf.close()
+                    zf = zipfile.ZipFile(opener)
+                    payload = _read_member(zf, spool, info, index, signal)
             except AbortedException:
                 raise
             except Exception as e:
@@ -335,6 +348,15 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                 payload.unlink(missing_ok=True)
         stats.size_read += stats.size_now
         stats.size_now = 0
+
+
+def _read_member(
+    zf: zipfile.ZipFile, spool: "_Spool", info: zipfile.ZipInfo, index: int, signal: Event
+) -> Payload:
+    """A book of the archive: in memory, or a working copy when it is big."""
+    if info.file_size > SPOOL_BYTES:
+        return spool.copy(zf, info, index, signal)
+    return zf.read(info)
 
 
 class SpoolError(OSError):
