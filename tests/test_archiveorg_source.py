@@ -36,7 +36,7 @@ FILM = {
     ],
 }
 SHOW = {
-    "metadata": {"title": "A Serial", "subject": ["Adventure"]},
+    "metadata": {"title": "A Serial", "subject": ["Adventure"], "collection": ["classic_tv"]},
     "files": [
         {"name": "Chapter 10.mp4", "format": "MPEG4", "source": "original", "title": "The End"},
         {"name": "Chapter 2.mp4", "format": "MPEG4", "source": "original"},
@@ -97,6 +97,48 @@ class InternetArchiveTests(unittest.TestCase):
         self.assertEqual([c.title for c in crawler.chapters], ["Chapter 1", "Chapter 2", "The End"])
         self.assertEqual(
             crawler.chapters[0].url, "https://archive.org/download/a-serial/Chapter%201.mp4"
+        )
+
+    def test_a_film_with_menus_and_extras_is_the_film_alone(self) -> None:
+        # a DVD rip: one disc gives the film and its menus, all from one ISO
+        iso = {"source": "derivative", "format": "h.264", "original": "DISC.ISO"}
+        dvd = {
+            "metadata": {
+                "title": "A Film (2007) DVD",
+                "collection": ["dvdtray"],
+                "subject": "dvdiso",
+            },
+            "files": [
+                {
+                    "name": "Front Cover.mp4",
+                    "format": "MPEG4",
+                    "source": "original",
+                    "length": "15",
+                },
+                {"name": "DISC.mp4", "length": "5247.76", "size": "524859280", **iso},
+                {"name": "DISC2.mp4", "length": "26.92", "size": "2532385", **iso},
+                {"name": "DISC8.mp4", "length": "1308.62", "size": "128575389", **iso},
+                {
+                    "name": "Upscaled.mp4",
+                    "format": "MPEG4",
+                    "source": "original",
+                    "length": "5290.56",
+                    "size": "5918646442",
+                },
+                {
+                    "name": "The History.mp4",
+                    "format": "MPEG4",
+                    "source": "original",
+                    "length": "737.68",
+                },
+            ],
+        }
+        crawler = self.crawler("https://archive.org/details/a-film-dvd", dvd)
+        crawler.read_novel_info()
+        self.assertEqual(crawler.novel_tags[0], "Movie")
+        # the longest, and of the copies near it, the Archive's own h.264
+        self.assertEqual(
+            [c.url for c in crawler.chapters], ["https://archive.org/download/a-film-dvd/DISC.mp4"]
         )
 
     def test_an_item_with_no_video_and_a_link_that_is_no_item_say_so(self) -> None:

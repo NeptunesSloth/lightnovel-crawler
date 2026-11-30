@@ -95,7 +95,9 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
                 videos.append({"title": str(info.get("title") or "").strip(), "url": url})
                 # a plain page's one video is numbered by yt-dlp: "A Film (1)"
                 if info.get("extractor") in ("html5", "generic"):
-                    info["title"] = re.sub(r"\s\(1\)$", "", str(info.get("title") or ""))
+                    # and a link to a file is titled by its name: "ALVIN_AND_THE_CHIPMUNKS"
+                    named = re.sub(r"\s\(1\)$", "", str(info.get("title") or ""))
+                    info["title"] = named.replace("_", " ").strip()
             if videos:
                 found = {
                     "title": str(info.get("title") or "").strip() or url,
