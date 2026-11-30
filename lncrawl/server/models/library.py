@@ -59,6 +59,21 @@ class ImportFileRequest(BaseModel):
     )
 
 
+class ImportVideosRequest(BaseModel):
+    path: str = Field(
+        min_length=1,
+        max_length=1024,
+        description="A video file (a film) or a folder of them (a show, with its seasons in "
+        "folders or named S01E02) on the machine running the app",
+    )
+    title: Optional[str] = Field(
+        default=None, max_length=300, description="Its title; blank takes the file's or folder's"
+    )
+    kind: Optional[Literal["movie", "tv"]] = Field(
+        default=None, description="A film or a show; blank: one video is a film, several a show"
+    )
+
+
 class NewFolderRequest(BaseModel):
     path: str = Field(min_length=1, max_length=1024, description="Folder to make it in")
     name: str = Field(min_length=1, max_length=255, description="Name of the new folder")

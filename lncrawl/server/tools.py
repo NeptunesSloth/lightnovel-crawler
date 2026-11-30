@@ -630,6 +630,26 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <p class="hint">Choose it here instead of dropping it: it is read where it is, with nothing
       uploaded or copied, however big it is. The library's drive needs about twice its size free.</p>
     <button id="import-local" class="secondary" style="margin-top:0">Choose a file on this computer…</button>
+    <h3>Movies and TV shows on this computer</h3>
+    <p class="hint">Add a film (one video file) or a show (a folder of episodes, in season folders or
+      named like S01E02) to watch in the Reader, where it stops and resumes like an anime. MP4s on the
+      library's own drive are not copied; MKV, AVI and others are put into MP4, which takes a while.
+      Subtitle files (.srt, .vtt) beside a video come with it.</p>
+    <label for="videos-path">The video file, or the show's folder</label>
+    <div class="row picker-row">
+      <input id="videos-path" type="text" placeholder="e.g. D:\\Films\\Night.mp4 or D:\\Shows\\A Show" />
+      <button type="button" class="secondary browse" data-for="videos-path">A folder…</button>
+      <button type="button" class="secondary" id="videos-file">A file…</button>
+    </div>
+    <div class="row">
+      <input id="videos-title" type="text" placeholder="Title (blank = the file's or folder's name)" />
+      <select id="videos-kind" style="flex:0 1 220px" title="What it is">
+        <option value="" selected>Film or show: decide by itself</option>
+        <option value="movie">A film</option>
+        <option value="tv">A TV show</option>
+      </select>
+    </div>
+    <button id="videos-add" class="secondary">Add to the library</button>
   </section>
 
   <section class="pane" data-pane="zip">
@@ -1752,7 +1772,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     part = Math.min(1, Math.max(0, part));
     var text = name + ": " + (part * 100).toFixed(1) + "%";
     if (ex.books_size) text += " (" + (fmtSize(ex.books_size_read) || "0 MB") + " of " + fmtSize(ex.books_size) + ")";
-    text += " — book " + Math.min(ex.books, (ex.books_read || 0) + 1) + " of " + ex.books;
+    text += " — " + (ex.videos ? "video " : "book ") + Math.min(ex.books, (ex.books_read || 0) + 1) + " of " + ex.books;
     var started = job.started_at ? job.started_at : null;  // ms since the epoch
     if (started && part > 0.002) {
       var spent = (Date.now() - started) / 1000;
@@ -1810,7 +1830,15 @@ _TOOLS_HTML = """<!DOCTYPE html>
           return;
         }
         dropImportLine(id);
-        if (status === "SUCCESS") {
+        if (status === "SUCCESS" && ex.videos) {
+          log((ex.imported ? "Added " : "Brought up to date: ") + name + " — " + (ex.chapters || 0) +
+            " video(s) added" + ". Watch it in the Reader, under " +
+            (ex.videos.kind === "movie" ? "Movies" : "TV shows") + ".", "log-ok");
+          if (ex.failed) {
+            log("  " + ex.failed + " video(s) could not be added:", "log-err");
+            importFailReasons(ex);
+          }
+        } else if (status === "SUCCESS") {
           log("Imported " + name + ": " + (ex.imported || 0) + " new, " +
             (ex.updated || 0) + " updated, " + (ex.chapters || 0) + " chapters.", "log-ok");
           if (ex.failed) {
@@ -2338,6 +2366,45 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (note) document.getElementById("picker-note").textContent = note;
   }
   document.getElementById("import-local").addEventListener("click", function () { chooseLocalFile(); });
+
+  // A film or a show on this computer, added to the library to watch.
+  var VIDEOS = ".mp4,.m4v,.mkv,.webm,.avi,.mov,.ts,.wmv,.flv";
+  document.getElementById("videos-file").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    pickerMode(VIDEOS, function (path) { document.getElementById("videos-path").value = path; }, "Choose a video");
+    document.getElementById("picker-new").classList.add("hidden");
+    pickerAt = null;
+    if (typeof picker.showModal === "function") picker.showModal(); else picker.setAttribute("open", "");
+    pickerOpen(null);
+  });
+  function addVideos(body, tried) {
+    api("/admin/import-videos", { method: "POST", body: JSON.stringify(body) })
+      .then(function (job) {
+        var v = (job.extra || {}).videos || {};
+        var what = v.kind === "movie" ? "a film" : "a show of " + v.episodes + " episode(s)" +
+          (v.seasons > 1 ? " in " + v.seasons + " seasons" : "");
+        log("Adding " + (v.title || "it") + " (" + what + ") to the library…", "log-info");
+        pollImport(job.id, v.title || "video", 0);
+      })
+      .catch(function (e) {
+        if (e.status === 503 && (tried || 0) < BUSY_TRIES) {
+          if (!tried) log("The library is busy with another task. It will be added by itself when it is free…", "log-info");
+          setTimeout(function () { addVideos(body, (tried || 0) + 1); }, 20000);
+          return;
+        }
+        log("Could not add it: " + e.message, "log-err");
+      });
+  }
+  document.getElementById("videos-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("videos-path").value.trim();
+    if (!path) { log("Choose the video file or the show's folder first.", "log-err"); return; }
+    addVideos({
+      path: path,
+      title: document.getElementById("videos-title").value.trim() || null,
+      kind: document.getElementById("videos-kind").value || null
+    }, 0);
+  });
 
   document.getElementById("picker-use").addEventListener("click", function () {
     if (pickerFor && pickerAt) {

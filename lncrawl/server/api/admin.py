@@ -29,6 +29,7 @@ from ..models.activity import (
 )
 from ..models.library import (
     ImportFileRequest,
+    ImportVideosRequest,
     LibraryExportRequest,
     LibraryMoveRequest,
     LibraryUseRequest,
@@ -337,6 +338,59 @@ def import_file(
         archive_name=file.name,
         archive_size=size,
         keep_archive=True,
+    )
+
+
+@router.post("/import-videos", summary="Add a film or a show from this computer to the library")
+def import_videos(
+    body: ImportVideosRequest = Body(),
+    user: User = Security(ensure_admin),
+) -> Any:
+    """Add a video file as a film, or a folder of them as a show, to watch in the Reader.
+
+    An MP4 on the library's own drive is linked, not copied; another kind is
+    put into an MP4. Followed like an import: `GET /job/{id}`.
+    """
+    from ...services.own_videos import PLAYS_AS_IS, plan
+
+    path = Path(body.path.strip()).expanduser()
+    if not path.is_absolute():
+        raise ServerErrors.invalid_input.with_extra(f"{path} cannot be found")
+    try:
+        found = plan(path, (body.title or "").strip() or None, body.kind)
+    except ValueError as error:
+        raise ServerErrors.invalid_input.with_extra(str(error)) from error
+    library = ctx.files.resolve("novels")
+    library.mkdir(parents=True, exist_ok=True)
+    # room is needed for what cannot be linked: another drive, or another kind of video
+    try:
+        same_drive = os.stat(path).st_dev == os.stat(library).st_dev
+        copied = sum(
+            episode.file.stat().st_size
+            for episode in found.episodes
+            if not same_drive or episode.file.suffix.lower() not in PLAYS_AS_IS
+        )
+        free = shutil.disk_usage(library).free
+    except OSError:
+        copied, free = 0, None
+    if free is not None and copied and free < copied + 1024 * 1024 * 1024:
+        raise ServerErrors.invalid_input.with_extra(
+            f"The library's drive has {format_size(free)} free, and adding {found.title} "
+            f"needs about {format_size(copied)}. Move the library to a bigger drive first "
+            "(Library and drives)"
+        )
+    return ctx.jobs.import_archive(
+        user,
+        archive_file=str(path),
+        archive_name=found.title,
+        archive_size=found.size,
+        keep_archive=True,
+        videos={
+            "title": found.title,
+            "kind": found.kind,
+            "episodes": len(found.episodes),
+            "seasons": len(found.seasons) if found.kind == "tv" else 0,
+        },
     )
 
 
