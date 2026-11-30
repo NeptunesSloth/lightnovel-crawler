@@ -135,6 +135,29 @@ class SeriesInTheZipTests(unittest.TestCase):
         self.assertFalse([n for n in only.namelist() if n.startswith("books/")])
         self.assertIn("videos/Frieren/000001.mp4", only.namelist())
 
+    def test_only_the_kinds_asked_for_go_in(self) -> None:
+        manga = self.root / "data" / "novels" / "drawn" / "artifacts" / "A Manga.cbz"
+        manga.parent.mkdir(parents=True)
+        manga.write_bytes(ebook("pages"))
+        self.series.tags = ["TV Show"]
+        only_books = self.zip(kinds={"novel", "manga"})
+        self.assertEqual(
+            {n for n in only_books.namelist() if "/" in n},
+            {"books/A Novel.epub", "books/A Manga.cbz"},
+        )
+        shows = self.zip(kinds={"tv"})
+        self.assertEqual(self.count, 1)
+        self.assertIn("videos/Frieren/series.json", shows.namelist())
+        self.zip(kinds={"anime", "movie"})  # it is a TV show: neither
+        self.assertEqual(self.count, 0)
+
+    def test_only_the_titles_chosen_go_in(self) -> None:
+        archive = self.zip(only_ids={"read"})
+        self.assertEqual({n for n in archive.namelist() if "/" in n}, {"books/A Novel.epub"})
+        archive = self.zip(only_ids={"Frieren"})
+        self.assertEqual(self.count, 1)
+        self.assertFalse([n for n in archive.namelist() if n.startswith("books/")])
+
     def test_a_series_counts_as_one_title_of_a_part(self) -> None:
         parts = []
         count = build_library_zip(

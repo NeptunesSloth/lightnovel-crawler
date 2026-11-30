@@ -142,6 +142,46 @@ _TOOLS_HTML = """<!DOCTYPE html>
   .libitem a:hover { text-decoration: underline; }
   .muted { color: var(--dim); font-size: 14px; }
 
+  /* a task in numbered steps (Make a ZIP) */
+  .step-card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px 20px; margin: 0 0 14px; max-width: 860px;
+  }
+  .step-card h3 { margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
+  .step-card.result { border-color: var(--faint); }
+  .step-no {
+    display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--raised); color: var(--paper); font-size: 13px; font-weight: 600;
+  }
+  .step-card details { margin-top: 16px; }
+  p.hint.tight { margin: 10px 0 0; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 18px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .kind-pill {
+    display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 9px 14px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--ink);
+    color: var(--paper); font-size: 15px; cursor: pointer; user-select: none; min-height: 44px;
+  }
+  .kind-pill:hover { border-color: var(--faint); }
+  .kind-pill:has(input:checked) { border-color: var(--lamp); }
+  .kind-pill:has(input:not(:checked)) span { color: var(--dim); }
+  .kind-pill small { color: var(--dim); font-size: 13px; }
+  .kind-pill.none { opacity: .55; }
+  .title-list {
+    max-height: 320px; overflow-y: auto; margin-top: 10px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--ink); padding: 4px 0;
+  }
+  .title-list label {
+    display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px;
+    color: var(--paper); font-size: 14.5px; cursor: pointer;
+  }
+  .title-list label:hover { background: var(--panel); }
+  .title-list label .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title-list label small { color: var(--dim); font-size: 12.5px; flex: 0 0 auto; }
+  .title-list > .muted { display: block; padding: 10px 12px; }
+  .summary { font-size: 16px; margin: 0 0 2px; max-width: 68ch; }
+  .summary b { font-weight: 600; }
+
   /* where the library is, and where it could go */
   .where {
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
@@ -406,11 +446,13 @@ _TOOLS_HTML = """<!DOCTYPE html>
   </section>
 
   <section class="pane" data-pane="download">
-    <h2>Download one novel</h2>
+    <h2>Download one title</h2>
     <p class="hint">Paste a novel's link (its page on the site, not the site's home page) and
       press Download. Only that novel is downloaded, every chapter, into your library. Paste
-      several links, one per line, to download a few at once.</p>
-    <label for="one-urls">Novel link(s)</label>
+      several links, one per line, to download a few at once. A link to a page that plays a
+      video works too, from any site: one video comes in as a film, a page of several as a show,
+      to watch in the Reader. Videos behind copy protection cannot be fetched.</p>
+    <label for="one-urls">Link(s)</label>
     <textarea id="one-urls" rows="3" placeholder="https://novelsource.example/book/the-novel"></textarea>
     <div class="row">
       <button id="one-start">Download</button>
@@ -554,6 +596,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       them all in full with one button. Looking adds nothing to your library.</p>
     <div class="pick-kinds" role="group" aria-label="What to look for">
       <button type="button" data-kind="anime" aria-pressed="true">Anime</button>
+      <button type="button" data-kind="movies" aria-pressed="false">Movies and TV</button>
       <button type="button" data-kind="manga" aria-pressed="false">Manga</button>
       <button type="button" data-kind="novels" aria-pressed="false">Novels</button>
     </div>
@@ -630,53 +673,106 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <p class="hint">Choose it here instead of dropping it: it is read where it is, with nothing
       uploaded or copied, however big it is. The library's drive needs about twice its size free.</p>
     <button id="import-local" class="secondary" style="margin-top:0">Choose a file on this computer…</button>
+    <h3>Movies and TV shows on this computer</h3>
+    <p class="hint">Add a film (one video file) or a show (a folder of episodes, in season folders or
+      named like S01E02) to watch in the Reader, where it stops and resumes like an anime. MP4s on the
+      library's own drive are not copied; MKV, AVI and others are put into MP4, which takes a while.
+      Subtitle files (.srt, .vtt) beside a video come with it.</p>
+    <label for="videos-path">The video file, or the show's folder</label>
+    <div class="row picker-row">
+      <input id="videos-path" type="text" placeholder="e.g. D:\\Films\\Night.mp4 or D:\\Shows\\A Show" />
+      <button type="button" class="secondary browse" data-for="videos-path">A folder…</button>
+      <button type="button" class="secondary" id="videos-file">A file…</button>
+    </div>
+    <div class="row">
+      <input id="videos-title" type="text" placeholder="Title (blank = the file's or folder's name)" />
+      <select id="videos-kind" style="flex:0 1 220px" title="What it is">
+        <option value="" selected>Film or show: decide by itself</option>
+        <option value="movie">A film</option>
+        <option value="tv">A TV show</option>
+      </select>
+    </div>
+    <button id="videos-add" class="secondary">Add to the library</button>
   </section>
 
   <section class="pane" data-pane="zip">
-    <h2>Make a ZIP of your books</h2>
-    <p class="hint">Packs the e-books you already have into one ZIP with a page to browse them.
-      Nothing is downloaded from any site.</p>
-    <label for="library-nsfw">NSFW novels</label>
-    <select id="library-nsfw">
-      <option value="include" selected>Include them</option>
-      <option value="exclude">Leave them out</option>
-      <option value="only">Export only NSFW</option>
-    </select>
-    <div class="row checkbox">
-      <input id="library-completeonly" type="checkbox" />
-      <label for="library-completeonly" style="margin:0">Only fully downloaded novels (every chapter downloaded)</label>
+    <h2>Make a ZIP of your library</h2>
+    <p class="hint">Packs what you already have into a ZIP to carry to another machine, with a
+      page to browse it. Nothing is downloaded from any site.</p>
+
+    <div class="step-card">
+      <h3><span class="step-no">1</span>What goes in</h3>
+      <div class="pills" id="zip-kinds" role="group" aria-label="Kinds of title to put in">
+        <label class="kind-pill"><input type="checkbox" value="novel" checked /><span>Novels</span><small data-count="novel"></small></label>
+        <label class="kind-pill"><input type="checkbox" value="manga" checked /><span>Manga and comics</span><small data-count="manga"></small></label>
+        <label class="kind-pill"><input type="checkbox" value="anime" checked /><span>Anime</span><small data-count="anime"></small></label>
+        <label class="kind-pill"><input type="checkbox" value="movie" checked /><span>Movies</span><small data-count="movie"></small></label>
+        <label class="kind-pill"><input type="checkbox" value="tv" checked /><span>TV shows</span><small data-count="tv"></small></label>
+      </div>
+      <p class="hint tight">Anime, movies and shows go in as their video files, which are many times the
+        size of books: untick them for a small ZIP, or tick only them for a ZIP of their own.</p>
+      <div class="two">
+        <div>
+          <label for="library-nsfw">NSFW titles</label>
+          <select id="library-nsfw">
+            <option value="include" selected>Include them</option>
+            <option value="exclude">Leave them out</option>
+            <option value="only">Only NSFW</option>
+          </select>
+        </div>
+        <div class="row checkbox" style="align-self:end;padding-bottom:10px">
+          <input id="library-completeonly" type="checkbox" />
+          <label for="library-completeonly" style="margin:0">Only fully downloaded titles</label>
+        </div>
+      </div>
+      <details id="zip-titles-fold">
+        <summary>Choose the titles yourself <span class="muted" id="zip-titles-count"></span></summary>
+        <div class="row" style="margin-top:8px">
+          <input id="zip-titles-find" type="text" placeholder="Find a title…" aria-label="Find a title" />
+          <button type="button" class="secondary preset" id="zip-titles-all">Tick all shown</button>
+          <button type="button" class="secondary preset" id="zip-titles-none">Untick all shown</button>
+        </div>
+        <div id="zip-titles" class="title-list" role="group" aria-label="Titles to put in">
+          <span class="muted">Sign in to see your titles.</span>
+        </div>
+        <p class="hint tight">Books that are only inside ZIPs of earlier site downloads have no entry
+          here: they go in only while every title is ticked.</p>
+      </details>
     </div>
-    <label for="library-video">Anime and films</label>
-    <select id="library-video">
-      <option value="include" selected>Include them (the videos, subtitles and all)</option>
-      <option value="exclude">Leave them out (books only)</option>
-      <option value="only">Only anime and films</option>
-    </select>
-    <p class="hint" style="margin-top:4px">A series goes in as its video files, to be watched again
-      after importing the ZIP on another machine. Videos are many times the size of books:
-      leave them out for a small ZIP, or make them a ZIP of their own.</p>
-    <label for="library-perpart">Novels per ZIP</label>
-    <input id="library-perpart" type="number" min="1" step="1" inputmode="numeric"
-           placeholder="blank = one ZIP of everything, e.g. 500" />
-    <p class="hint" style="margin-top:4px">A big library is quicker to make, carry and import in parts:
-      500 novels a ZIP gives library-part-01-of-NN.zip, part-02 and on, each with its own index.html.
-      An anime or a film counts as one, whatever its size.
-      Each part is kept the moment it is finished, so stopping or a failure keeps the parts made.</p>
-    <label for="library-savedir">Save the ZIP to folder</label>
-    <div class="row picker-row">
-      <input id="library-savedir" type="text" placeholder="blank = download in the browser, e.g. D:\\Novels" />
-      <button type="button" class="secondary browse" data-for="library-savedir">Browse…</button>
+
+    <div class="step-card">
+      <h3><span class="step-no">2</span>How it is packed</h3>
+      <div class="two">
+        <div>
+          <label for="library-perpart">Titles per ZIP</label>
+          <input id="library-perpart" type="number" min="1" step="1" inputmode="numeric"
+                 placeholder="blank = one ZIP, e.g. 500" />
+        </div>
+        <div>
+          <label for="library-savedir">Save to folder</label>
+          <div class="row picker-row">
+            <input id="library-savedir" type="text" placeholder="blank = download it" />
+            <button type="button" class="secondary browse" data-for="library-savedir">Browse…</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint tight">A big library is quicker to make, carry and import in parts
+        (library-part-01-of-NN.zip and on, each with its own index.html). Each part is kept the moment
+        it is finished. A folder on another drive keeps the ZIP off a full system drive.</p>
     </div>
-    <div class="row">
-      <button id="library-export">Make the ZIP</button>
-      <button id="library-zip-stop" class="secondary hidden">Stop</button>
+
+    <div class="step-card result">
+      <h3><span class="step-no">3</span>Make it</h3>
+      <p id="zip-summary" class="summary" role="status">Sign in to see what would go in.</p>
+      <div class="row">
+        <button id="library-export">Make the ZIP</button>
+        <button id="library-zip-stop" class="secondary hidden">Stop</button>
+      </div>
+      <p class="hint hidden" id="library-zip-status" role="status" style="margin:10px 0 0"></p>
     </div>
-    <p class="hint hidden" id="library-zip-status" role="status" style="margin-top:10px"></p>
-    <p class="hint">Includes saved EPUBs, CBZ manga, anime and films, and books inside past export ZIPs, one copy
-      per novel (the most complete one). NSFW is judged by a novel's tags (Adult, Mature, Smut,
-      Ecchi, R-18&hellip;), so an untagged novel always counts as safe. A folder on another
-      drive keeps the ZIP off a full system drive: it is written there and nowhere else.
-      Extract the ZIP and open index.html to browse.</p>
+    <p class="hint">One copy of each title goes in (the most complete one). NSFW is judged by a title's
+      tags (Adult, Mature, Smut, Ecchi, R-18&hellip;), so an untagged one counts as safe. Extract the
+      ZIP and open index.html to browse; import it on another machine under Import books.</p>
     <h3>ZIPs from earlier site downloads</h3>
     <p class="hint">Click one to save it again.</p>
     <div id="library-list"><span class="muted">Sign in to see them.</span></div>
@@ -967,7 +1063,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
           var detail = msg
             ? (extra && extra !== msg ? msg + " (" + extra + ")" : msg)
             : (extra || text || res.statusText);
-          throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+          var failure = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+          failure.status = res.status;  // 503: the library is busy, worth asking again
+          throw failure;
         }
         return data;
       });
@@ -987,6 +1085,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     });
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
+    if (name === "zip" && token()) loadZipTitles();
     if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
@@ -1011,6 +1110,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
           loadActiveExports(u && u.id);
           loadActiveDiscoveries(u && u.id);
           loadActiveImports(u && u.id);
+          loadZipTitles();
           loadLibrary(u && u.id);
           loadNotifyConfig();
           loadMove();
@@ -1750,7 +1850,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     part = Math.min(1, Math.max(0, part));
     var text = name + ": " + (part * 100).toFixed(1) + "%";
     if (ex.books_size) text += " (" + (fmtSize(ex.books_size_read) || "0 MB") + " of " + fmtSize(ex.books_size) + ")";
-    text += " — book " + Math.min(ex.books, (ex.books_read || 0) + 1) + " of " + ex.books;
+    text += " — " + (ex.videos ? "video " : "book ") + Math.min(ex.books, (ex.books_read || 0) + 1) + " of " + ex.books;
     var started = job.started_at ? job.started_at : null;  // ms since the epoch
     if (started && part > 0.002) {
       var spent = (Date.now() - started) / 1000;
@@ -1808,7 +1908,15 @@ _TOOLS_HTML = """<!DOCTYPE html>
           return;
         }
         dropImportLine(id);
-        if (status === "SUCCESS") {
+        if (status === "SUCCESS" && ex.videos) {
+          log((ex.imported ? "Added " : "Brought up to date: ") + name + " — " + (ex.chapters || 0) +
+            " video(s) added" + ". Watch it in the Reader, under " +
+            (ex.videos.kind === "movie" ? "Movies" : "TV shows") + ".", "log-ok");
+          if (ex.failed) {
+            log("  " + ex.failed + " video(s) could not be added:", "log-err");
+            importFailReasons(ex);
+          }
+        } else if (status === "SUCCESS") {
           log("Imported " + name + ": " + (ex.imported || 0) + " new, " +
             (ex.updated || 0) + " updated, " + (ex.chapters || 0) + " chapters.", "log-ok");
           if (ex.failed) {
@@ -2022,19 +2130,137 @@ _TOOLS_HTML = """<!DOCTYPE html>
       })
       .catch(function (e) { log("Could not download " + name + ": " + e.message + ". It is in " + files[i] + ".", "log-err"); });
   }
+  // ---- what goes in the ZIP: kinds, then titles unticked one by one ----
+  var ZIP_KINDS = ["novel", "manga", "anime", "movie", "tv"];
+  var ZIP_KIND_WORDS = { novel: ["novel", "novels"], manga: ["manga", "manga"], anime: ["anime", "anime"],
+    movie: ["movie", "movies"], tv: ["TV show", "TV shows"] };
+  var zipTitles = [], zipOff = {};  // every title that could go in; the ids unticked
+  function zipKindsTicked() {
+    return Array.prototype.slice.call(document.querySelectorAll("#zip-kinds input:checked"))
+      .map(function (box) { return box.value; });
+  }
+  // a title the choices above the list let in (its own tick aside)
+  function zipLetIn(t, kinds) {
+    var nsfw = document.getElementById("library-nsfw").value;
+    if (kinds.indexOf(t.kind) < 0) return false;
+    if (nsfw === "exclude" && t.nsfw) return false;
+    if (nsfw === "only" && !t.nsfw) return false;
+    if (document.getElementById("library-completeonly").checked && !t.complete) return false;
+    return true;
+  }
+  // what the request says: null means "all of them", so books with no entry here still go in
+  function zipChosen() {
+    var kinds = zipKindsTicked();
+    var inList = zipTitles.filter(function (t) { return zipLetIn(t, kinds); });
+    var ticked = inList.filter(function (t) { return !zipOff[t.id]; });
+    return {
+      kinds: kinds.length === ZIP_KINDS.length ? null : kinds,
+      ids: ticked.length === inList.length ? null : ticked.map(function (t) { return t.id; }),
+      titles: ticked, shown: inList, count: ticked.length
+    };
+  }
+  function renderZip() {
+    var all = {}; ZIP_KINDS.forEach(function (k) { all[k] = 0; });
+    zipTitles.forEach(function (t) { all[t.kind] = (all[t.kind] || 0) + 1; });
+    ZIP_KINDS.forEach(function (k) {
+      var small = document.querySelector('#zip-kinds small[data-count="' + k + '"]');
+      small.textContent = zipTitles.length ? String(all[k]) : "";
+      small.parentNode.classList.toggle("none", zipTitles.length > 0 && !all[k]);
+    });
+    var chosen = zipChosen();
+    var find = document.getElementById("zip-titles-find").value.trim().toLowerCase();
+    var list = document.getElementById("zip-titles");
+    list.innerHTML = "";
+    var shown = chosen.shown.filter(function (t) { return !find || t.title.toLowerCase().indexOf(find) >= 0; });
+    shown.slice(0, 400).forEach(function (t) {
+      var row = document.createElement("label");
+      var box = document.createElement("input"); box.type = "checkbox"; box.checked = !zipOff[t.id];
+      box.addEventListener("change", function () {
+        if (box.checked) delete zipOff[t.id]; else zipOff[t.id] = true;
+        renderZipSummary();
+      });
+      var name = document.createElement("span"); name.className = "name"; name.textContent = t.title;
+      var meta = document.createElement("small");
+      meta.textContent = ZIP_KIND_WORDS[t.kind][0] + (t.size ? " · " + fmtSize(t.size) : "") +
+        (t.complete ? "" : " · " + t.done + " of " + t.total);
+      row.appendChild(box); row.appendChild(name); row.appendChild(meta);
+      list.appendChild(row);
+    });
+    if (!shown.length) {
+      var none = document.createElement("span"); none.className = "muted";
+      none.textContent = !zipTitles.length ? "Nothing is downloaded yet."
+        : find ? "No title like that among the kinds ticked." : "No title fits what is ticked above.";
+      list.appendChild(none);
+    } else if (shown.length > 400) {
+      var more = document.createElement("span"); more.className = "muted";
+      more.textContent = count(shown.length - 400) + " more are not listed: find them by name.";
+      list.appendChild(more);
+    }
+    list._shown = shown;
+    renderZipSummary();
+  }
+  function renderZipSummary() {
+    var chosen = zipChosen();
+    document.getElementById("zip-titles-count").textContent = zipTitles.length
+      ? "(" + count(chosen.count) + " of " + count(chosen.shown.length) + " ticked)" : "";
+    var line = document.getElementById("zip-summary");
+    if (!zipTitles.length) { line.textContent = "Nothing is downloaded yet: there is nothing to put in a ZIP."; return; }
+    if (!chosen.count) { line.textContent = "Nothing is chosen: tick a kind above, or some titles."; return; }
+    var per = {}, video = 0;
+    chosen.titles.forEach(function (t) { per[t.kind] = (per[t.kind] || 0) + 1; video += t.size || 0; });
+    var parts = ZIP_KINDS.filter(function (k) { return per[k]; })
+      .map(function (k) { return count(per[k]) + " " + ZIP_KIND_WORDS[k][per[k] === 1 ? 0 : 1]; });
+    var each = parseInt(document.getElementById("library-perpart").value, 10) || 0;
+    var zips = each && chosen.count > each ? Math.ceil(chosen.count / each) : 1;
+    line.innerHTML = "";
+    var b = document.createElement("b"); b.textContent = count(chosen.count) + (chosen.count === 1 ? " title" : " titles");
+    line.appendChild(b);
+    line.appendChild(document.createTextNode(" will go in: " + parts.join(", ") +
+      (video ? ", with " + fmtSize(video) + " of video" : "") +
+      (zips > 1 ? ", in " + zips + " ZIPs" : "") + "."));
+  }
+  function loadZipTitles() {
+    api("/admin/library/titles", { method: "GET" })
+      .then(function (r) { zipTitles = (r && r.titles) || []; renderZip(); })
+      .catch(function () {
+        document.getElementById("zip-summary").textContent =
+          "What is in the library could not be read just now. The ZIP can still be made: it takes everything of the kinds ticked.";
+      });
+  }
+  document.getElementById("zip-kinds").addEventListener("change", renderZip);
+  ["library-nsfw", "library-completeonly"].forEach(function (id) {
+    document.getElementById(id).addEventListener("change", renderZip);
+  });
+  document.getElementById("library-perpart").addEventListener("input", renderZipSummary);
+  document.getElementById("zip-titles-find").addEventListener("input", renderZip);
+  function zipTickShown(on) {
+    (document.getElementById("zip-titles")._shown || []).forEach(function (t) {
+      if (on) delete zipOff[t.id]; else zipOff[t.id] = true;
+    });
+    renderZip();
+  }
+  document.getElementById("zip-titles-all").addEventListener("click", function () { zipTickShown(true); });
+  document.getElementById("zip-titles-none").addEventListener("click", function () { zipTickShown(false); });
+
   function loadZip() {
     api("/admin/library/zip", { method: "GET" }).then(showZip).catch(function () {});
   }
   document.getElementById("library-export").addEventListener("click", function () {
     if (!requireAuth()) return;
+    var chosen = zipChosen();
+    if (zipTitles.length && !chosen.count) {
+      log("Nothing is chosen to go in the ZIP: tick a kind, or some titles.", "log-err");
+      return;
+    }
     var body = {
       save_dir: document.getElementById("library-savedir").value.trim() || null,
       nsfw: document.getElementById("library-nsfw").value,
       complete_only: document.getElementById("library-completeonly").checked,
-      video: document.getElementById("library-video").value,
+      kinds: chosen.kinds,
+      novel_ids: chosen.ids,
       per_part: parseInt(document.getElementById("library-perpart").value, 10) || null
     };
-    log("Packing all saved books and an offline index… progress shows under the button.", "log-info");
+    log("Packing " + (chosen.count ? count(chosen.count) + " title(s)" : "the library") + " and a page to browse them… progress shows under the button.", "log-info");
     api("/admin/library/zip", { method: "POST", body: JSON.stringify(body) })
       .then(function (z) { zipSeen = z.started_at; showZip(z); })
       .catch(function (error) { log("Library ZIP failed: " + error.message, "log-err"); });
@@ -2305,14 +2531,26 @@ _TOOLS_HTML = """<!DOCTYPE html>
   });
   // Import a file where it is on this computer: nothing uploaded or copied.
   var IMPORTABLE = ".zip,.epub,.cbz,.pdf,.docx,.mobi,.azw3,.fb2,.rtf,.txt";
-  function importLocal(path, size) {
+  // The library's database takes one writer at a time: while another task is
+  // writing (a download, a clean-up after starting) the import is asked for
+  // again by itself, for a few minutes, before anyone is told to.
+  var BUSY_TRIES = 12;
+  function importLocal(path, size, tried) {
     var name = path.split(BS).join("/").split("/").pop();
+    tried = tried || 0;
     api("/admin/import-file", { method: "POST", body: JSON.stringify({ path: path }) })
       .then(function (job) {
         log("Importing " + name + " (" + fmtSize(size) + ") from where it is…", "log-info");
         pollImport(job.id, name, 0);
       })
-      .catch(function (e) { log("Could not import " + name + ": " + e.message, "log-err"); });
+      .catch(function (e) {
+        if (e.status === 503 && tried < BUSY_TRIES) {
+          if (!tried) log("The library is busy with another task. " + name + " will start by itself when it is free…", "log-info");
+          setTimeout(function () { importLocal(path, size, tried + 1); }, 20000);
+          return;
+        }
+        log("Could not import " + name + ": " + e.message, "log-err");
+      });
   }
   function chooseLocalFile(note) {
     if (!requireAuth()) return;
@@ -2324,6 +2562,45 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (note) document.getElementById("picker-note").textContent = note;
   }
   document.getElementById("import-local").addEventListener("click", function () { chooseLocalFile(); });
+
+  // A film or a show on this computer, added to the library to watch.
+  var VIDEOS = ".mp4,.m4v,.mkv,.webm,.avi,.mov,.ts,.wmv,.flv";
+  document.getElementById("videos-file").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    pickerMode(VIDEOS, function (path) { document.getElementById("videos-path").value = path; }, "Choose a video");
+    document.getElementById("picker-new").classList.add("hidden");
+    pickerAt = null;
+    if (typeof picker.showModal === "function") picker.showModal(); else picker.setAttribute("open", "");
+    pickerOpen(null);
+  });
+  function addVideos(body, tried) {
+    api("/admin/import-videos", { method: "POST", body: JSON.stringify(body) })
+      .then(function (job) {
+        var v = (job.extra || {}).videos || {};
+        var what = v.kind === "movie" ? "a film" : "a show of " + v.episodes + " episode(s)" +
+          (v.seasons > 1 ? " in " + v.seasons + " seasons" : "");
+        log("Adding " + (v.title || "it") + " (" + what + ") to the library…", "log-info");
+        pollImport(job.id, v.title || "video", 0);
+      })
+      .catch(function (e) {
+        if (e.status === 503 && (tried || 0) < BUSY_TRIES) {
+          if (!tried) log("The library is busy with another task. It will be added by itself when it is free…", "log-info");
+          setTimeout(function () { addVideos(body, (tried || 0) + 1); }, 20000);
+          return;
+        }
+        log("Could not add it: " + e.message, "log-err");
+      });
+  }
+  document.getElementById("videos-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("videos-path").value.trim();
+    if (!path) { log("Choose the video file or the show's folder first.", "log-err"); return; }
+    addVideos({
+      path: path,
+      title: document.getElementById("videos-title").value.trim() || null,
+      kind: document.getElementById("videos-kind").value || null
+    }, 0);
+  });
 
   document.getElementById("picker-use").addEventListener("click", function () {
     if (pickerFor && pickerAt) {
@@ -2548,16 +2825,20 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var urls = document.getElementById("one-urls").value.split(/[\\s,]+/).map(function (u) {
       return u.trim();
     }).filter(function (u) { return /^https?:[/][/]/i.test(u); });
-    if (!urls.length) { log("Paste a novel's link first (it starts with https://).", "log-err"); return; }
+    if (!urls.length) { log("Paste a link first (it starts with https://).", "log-err"); return; }
     var home = urls.filter(function (u) { return /^https?:[/][/][^/]+[/]?$/i.test(u); });
     if (home.length) {
-      log("That is a site's home page, not a novel: " + home[0] + ". Open the novel on the site and copy its link, or use Download a whole site below.", "log-err");
+      log("That is a site's home page, not a novel or a video: " + home[0] + ". Open the novel or the video on the site and copy its link, or use Download a whole site below.", "log-err");
       return;
     }
     var btn = this; busy(btn, true);
     api("/job/create/bulk-download", { method: "POST", body: JSON.stringify({ urls: urls }) })
-      .then(function () {
-        log("Downloading " + urls.length + " novel(s) into your library. It carries on by itself; follow it on the Downloads page, and read it in the Reader as chapters arrive.", "log-ok");
+      .then(function (jobs) {
+        // a link no source knows, whose page plays a video: fetched as a film or a show
+        var videos = (jobs || []).filter(function (j) { return j.extra && j.extra.video; }).length;
+        var novels = urls.length - videos;
+        if (videos) log("Fetching the video on " + videos + " page(s) into your library: a film, or a show's episodes. Follow it on the Downloads page, and watch it in the Reader under Movies or TV shows.", "log-ok");
+        if (novels > 0) log("Downloading " + novels + " novel(s) into your library. It carries on by itself; follow it on the Downloads page, and read it in the Reader as chapters arrive.", "log-ok");
         document.getElementById("one-urls").value = "";
       })
       .catch(function (e) { log("Could not start the download: " + e.message, "log-err"); })
@@ -2651,7 +2932,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     api("/admin/browse/sites").then(function (sites) {
       pick.sites = sites || [];
       var kept = ""; try { kept = localStorage.getItem("lncrawl_pick_kind") || ""; } catch (e) {}
-      pickKind(kept === "manga" || kept === "novels" ? kept : "anime");
+      pickKind(kept === "manga" || kept === "novels" || kept === "movies" ? kept : "anime");
     }).catch(function (e) { pickNote("Could not list the sites: " + e.message); });
   }
   function pickNote(text) { document.getElementById("pick-note").textContent = text || ""; }
@@ -2798,7 +3079,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     pickNote("Reading it from the site…");
     api("/admin/browse/look?url=" + encodeURIComponent(url)).then(function (series) {
       pick.series = series;
-      var anime = series.kind === "anime", word = anime ? "episode" : "chapter";
+      var anime = series.kind === "anime" || series.kind === "movies", word = anime ? "episode" : "chapter";
       var have = (series.have && series.have.downloaded) || [];
       document.getElementById("pick-detail").classList.remove("hidden");
       pickArt(document.getElementById("pick-cover"), series.title, series.cover, site);

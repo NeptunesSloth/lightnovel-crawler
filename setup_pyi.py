@@ -63,6 +63,10 @@ def gather_packages():
         # joins an anime episode's stream into one video. Not collected, the
         # frozen app would have the module and no program to run.
         "imageio_ffmpeg",
+        # Finds and fetches the video a page plays (a film or a show from a
+        # link). It loads the code for each site by name at runtime, which
+        # the freezer cannot see from the imports.
+        "yt_dlp",
     ]
     return [f"--collect-all={pkg}" for pkg in packages]
 

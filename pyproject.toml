@@ -63,6 +63,7 @@ dependencies = [
   "zstd>=1.5.7.0",
   "qrcode>=8.2",
   "imageio-ffmpeg>=0.6.0",
+  "yt-dlp>=2025.10.14",
 ]
 description = "Download lightnovels from 300+ sources and export to EPUB, MOBI, PDF, DOCX, and more — with a CLI, REST API, and web UI."
 dynamic = ["version"]

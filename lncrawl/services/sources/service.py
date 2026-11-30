@@ -266,7 +266,24 @@ class Sources:
         try:
             source = self.get_source(domain)
         except Exception:
-            # No hand-written crawler for this domain. Fall back to the AI
+            # No hand-written crawler for this domain. A page that plays a
+            # video (a film, or a show's episodes) is fetched as that.
+            from .. import any_video
+
+            if any_video.probe(url) is not None:
+                from ...core.any_video_crawler import AnyVideoCrawler
+
+                ctx.logger.info(f"No registered crawler for {domain}; fetching the page's video")
+                scheme = url.split("://", 1)[0] if "://" in url else "https"
+                video_crawler = AnyVideoCrawler(
+                    origin=f"{scheme}://{domain}",
+                    workers=workers,
+                    parser=parser,
+                    requests_per_sec=requests_per_sec,
+                )
+                video_crawler.initialize()
+                return video_crawler
+            # Else fall back to the AI
             # universal crawler when an OpenAI key is configured; otherwise
             # surface the original "no crawler" error.
             from ...core import ai_extract

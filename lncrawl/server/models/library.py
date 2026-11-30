@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -49,6 +49,15 @@ class LibraryExportRequest(BaseModel):
         description="Anime and films, which are video files many times the size of books: "
         "put them in (include), leave them out (exclude), or make a ZIP of only them",
     )
+    kinds: Optional[List[Literal["novel", "manga", "anime", "movie", "tv"]]] = Field(
+        default=None,
+        description="Only titles of these kinds; blank is every kind",
+    )
+    novel_ids: Optional[List[str]] = Field(
+        default=None,
+        max_length=100_000,
+        description="Only these novels of the library (their ids); blank is every title",
+    )
 
 
 class ImportFileRequest(BaseModel):
@@ -56,6 +65,21 @@ class ImportFileRequest(BaseModel):
         min_length=1,
         max_length=1024,
         description="A ZIP or e-book on the machine running the app, imported where it is",
+    )
+
+
+class ImportVideosRequest(BaseModel):
+    path: str = Field(
+        min_length=1,
+        max_length=1024,
+        description="A video file (a film) or a folder of them (a show, with its seasons in "
+        "folders or named S01E02) on the machine running the app",
+    )
+    title: Optional[str] = Field(
+        default=None, max_length=300, description="Its title; blank takes the file's or folder's"
+    )
+    kind: Optional[Literal["movie", "tv"]] = Field(
+        default=None, description="A film or a show; blank: one video is a film, several a show"
     )
 
 
@@ -99,6 +123,15 @@ class LibraryZipRequest(BaseModel):
         default="include",
         description="Anime and films, which are video files many times the size of books: "
         "put them in (include), leave them out (exclude), or make a ZIP of only them",
+    )
+    kinds: Optional[List[Literal["novel", "manga", "anime", "movie", "tv"]]] = Field(
+        default=None,
+        description="Only titles of these kinds; blank is every kind",
+    )
+    novel_ids: Optional[List[str]] = Field(
+        default=None,
+        max_length=100_000,
+        description="Only these novels of the library (their ids); blank is every title",
     )
 
 

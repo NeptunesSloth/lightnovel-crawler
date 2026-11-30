@@ -21,6 +21,7 @@ from ...dao import (
 )
 from ...exceptions import ServerErrors
 from ...server.models import Paginated
+from ...utils.db_busy import while_busy
 from ...utils.time_utils import current_timestamp
 from ...utils.wakeup import ring_for
 from .utils import select_ancestors, select_descendants
@@ -907,13 +908,39 @@ class JobService:
         # each site's novels go most popular first, where their places are known.
         for site, site_urls in by_site.items():
             by_site[site] = self._by_rank(site_urls)
-        if not by_site:
+        # A link no source knows may still be a page that plays a video: a film,
+        # or a show's episodes. Each is fetched as a title of its own.
+        watched: List[Job] = []
+        if unknown:
+            from .. import any_video
+
+            for url in list(unknown):
+                if any_video.probe(url) is None:
+                    continue
+                unknown.remove(url)
+                watched.append(
+                    self._create(
+                        user=user,
+                        data={"url": url, "video": True},
+                        parent_id=parent_id,
+                        type=JobType.FULL_NOVEL,
+                    )
+                )
+        if not by_site and not watched:
             if unknown:
+                from .. import any_video
+
+                said = any_video.why_not(unknown[0])
                 raise ServerErrors.no_novels_to_download.with_extra(
-                    f"The app cannot download from {', '.join(unknown[:3])}: no source for that site"
+                    f"The app cannot download from {', '.join(unknown[:3])}: no source for that "
+                    + (
+                        f"site, and the page would not give its video ({said})"
+                        if said
+                        else "site, and no video was found on the page"
+                    )
                 )
             raise ServerErrors.no_novels_to_download
-        return [
+        return watched + [
             self.export_source(
                 user,
                 site_urls[0],
@@ -1337,6 +1364,26 @@ class JobService:
         depends_on: Optional[str] = None,
         job_id: Optional[str] = None,
     ) -> Job:
+        # A click that starts a job is not answered "Internal Server Error"
+        # because something else was writing to the library for a while.
+        job = while_busy(
+            lambda: self._create_once(user, type, data, parent_id, depends_on, job_id),
+            f"creating a job ({type.name})",
+        )
+        ring_for(type == JobType.ARTIFACT)
+        if parent_id is None:
+            ctx.activity.record(user.id, ActivityType.REQUEST, job.id)
+        return job
+
+    def _create_once(
+        self,
+        user: User,
+        type: JobType,
+        data: dict,
+        parent_id: Optional[str],
+        depends_on: Optional[str],
+        job_id: Optional[str],
+    ) -> Job:
         with ctx.db.session() as sess:
             if parent_id is None and job_id is None and data:
                 # Asked for twice (a double click, the page opened again): the
@@ -1369,10 +1416,6 @@ class JobService:
 
             sess.commit()
             sess.refresh(job)
-
-        ring_for(type == JobType.ARTIFACT)
-        if parent_id is None:
-            ctx.activity.record(user.id, ActivityType.REQUEST, job.id)
         return job
 
     def _pending(

@@ -110,6 +110,20 @@ class _Book:
 
 
 VideoMode = Literal["include", "exclude", "only"]
+# what a title in the library is, for choosing what a ZIP holds
+KINDS = ("novel", "manga", "anime", "movie", "tv")
+
+
+def kind_of_tags(tags: List[str]) -> str:
+    """Which kind of video a watched title is, by its tags (as the Reader tells them)."""
+    own = [tag.strip().lower() for tag in tags]
+    if "anime" in " ".join(own).split():
+        return "anime"
+    if "tv show" in own:
+        return "tv"
+    if "movie" in own:
+        return "movie"
+    return "anime"
 
 
 @dataclass
@@ -128,6 +142,10 @@ class VideoSeries:
     @property
     def name(self) -> str:
         return self.title
+
+    @property
+    def kind(self) -> str:
+        return kind_of_tags(self.tags)
 
 
 def series_page(manifest: Dict[str, Any]) -> str:
@@ -430,6 +448,8 @@ def build_library_zip(
     written: Optional[List[Path]] = None,
     series: Optional[List[VideoSeries]] = None,
     video: VideoMode = "include",
+    kinds: Optional[Set[str]] = None,
+    only_ids: Optional[Set[str]] = None,
 ) -> int:
     """Write every book in the library to `output`, with an offline index.
 
@@ -438,6 +458,10 @@ def build_library_zip(
     title; a book of one (an e-book of players with no video behind them) is
     left out. ``video`` "exclude" leaves the series out, as they are many times
     the size of the books, and "only" leaves the books out.
+
+    ``kinds`` (of `KINDS`) keeps only titles of those kinds: an EPUB is a
+    novel, a CBZ a manga, a series what its tags say. ``only_ids`` keeps only
+    those novels of the library, for a ZIP of the titles someone chose.
 
     ``unreadable`` collects the titles of books that could not be opened.
 
@@ -484,6 +508,12 @@ def build_library_zip(
         shows = []
     elif video == "only":
         chosen = []
+    if kinds is not None:
+        chosen = [b for b in chosen if ("manga" if b.suffix == ".cbz" else "novel") in kinds]
+        shows = [show for show in shows if show.kind in kinds]
+    if only_ids is not None:
+        chosen = [b for b in chosen if b.novel_id in only_ids]
+        shows = [show for show in shows if show.novel_id in only_ids]
 
     title = "Saved library"
     if nsfw == "exclude":

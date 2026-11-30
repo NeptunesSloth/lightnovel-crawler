@@ -5,7 +5,7 @@ import sqlite3
 from tempfile import NamedTemporaryFile
 from threading import Event
 import time
-from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Set, Union
 import zipfile
 
 from fastapi import APIRouter, Body, Query, Security
@@ -29,6 +29,7 @@ from ..models.activity import (
 )
 from ..models.library import (
     ImportFileRequest,
+    ImportVideosRequest,
     LibraryExportRequest,
     LibraryMoveRequest,
     LibraryUseRequest,
@@ -53,6 +54,8 @@ def _build_library(
     part_path: Optional[Callable[[int, int], Path]] = None,
     written: Optional[List[Path]] = None,
     video: Literal["include", "exclude", "only"] = "include",
+    kinds: Optional[Set[str]] = None,
+    only_ids: Optional[Set[str]] = None,
 ) -> int:
     """Write the library zip to ``output``, or in parts; the number of books written."""
     from ...dao import Novel
@@ -77,7 +80,7 @@ def _build_library(
 
     # a library-only download makes no e-books: without this the ZIP held only
     # the novels that happened to have one (189 of 571)
-    made, failed = make_missing_books(complete_only, progress, stop)
+    made, failed = make_missing_books(complete_only, progress, stop, kinds, only_ids)
     if made or failed:
         ctx.logger.info(f"Library ZIP: made {made} e-book(s), {failed} could not be made")
     drive = ctx.books.folder() if ctx.books.plugged() else None
@@ -100,6 +103,8 @@ def _build_library(
         written=written,
         series=series,
         video=video,
+        kinds=kinds,
+        only_ids=only_ids,
     )
 
 
@@ -153,7 +158,70 @@ def export_library_to_folder(body: LibraryExportRequest = Body()) -> Dict[str, A
         body.complete_only,
         per_part=body.per_part,
         video=body.video,
+        kinds=_chosen(body.kinds),
+        only_ids=_chosen(body.novel_ids),
     )
+
+
+def _chosen(values: Optional[List[Any]]) -> Optional[Set[str]]:
+    """What was chosen for a ZIP, or None for "everything" (nothing chosen means that too)."""
+    return {str(value) for value in values} if values else None
+
+
+@router.get("/library/titles", summary="The titles a library ZIP could hold, to choose from")
+def library_titles() -> Dict[str, Any]:
+    """Every novel, manga, anime, film and show with something downloaded.
+
+    For the page that makes the ZIP: what there is of each kind, and each
+    title to tick. A video's size is given, as that is what makes a ZIP big.
+    """
+    import sqlmodel as sq
+
+    from ...dao import Chapter, Novel
+    from ...services.library_export import is_nsfw, kind_of_tags
+    from ...services.library_videos import _video_files
+
+    with ctx.db.session() as sess:
+        novels = sess.exec(sq.select(Novel.id, Novel.title, Novel.manga, Novel.tags)).all()
+        counted = sess.exec(
+            sq.select(
+                Chapter.novel_id,
+                sq.func.count(),
+                sq.func.sum(sq.case((sq.col(Chapter.is_done).is_(True), 1), else_=0)),
+            ).group_by(sq.col(Chapter.novel_id))
+        ).all()
+    chapters = {novel_id: (int(total or 0), int(done or 0)) for novel_id, total, done in counted}
+    titles: List[Dict[str, Any]] = []
+    for novel_id, title, manga, tags in novels:
+        total, done = chapters.get(novel_id, (0, 0))
+        if not done:
+            continue  # nothing of it is here to take
+        tags = list(tags or [])
+        # Only a title tagged as watched has videos to look for: a look in the
+        # folder of each of 3000 novels is seconds on a drive that spins.
+        own = {tag.strip().lower() for tag in tags}
+        watched = bool(own & {"movie", "tv show"}) or "anime" in " ".join(own).split()
+        videos = (
+            [file for file in _video_files(novel_id) if file.suffix == ".mp4"] if watched else []
+        )
+        if videos:
+            kind = kind_of_tags(tags)
+        else:
+            kind = "manga" if manga else "novel"
+        titles.append(
+            {
+                "id": novel_id,
+                "title": title,
+                "kind": kind,
+                "nsfw": is_nsfw(tags),
+                "complete": done >= total,
+                "done": done,
+                "total": total,
+                "size": sum(file.stat().st_size for file in videos),
+            }
+        )
+    titles.sort(key=lambda item: str(item["title"]).lower())
+    return {"titles": titles}
 
 
 def _zip_folder(save_dir: Optional[str]) -> Path:
@@ -178,6 +246,8 @@ def _zip_into(
     stop: Optional[Event] = None,
     per_part: Optional[int] = None,
     video: Literal["include", "exclude", "only"] = "include",
+    kinds: Optional[Set[str]] = None,
+    only_ids: Optional[Set[str]] = None,
 ) -> Dict[str, Any]:
     output = folder / "library.zip"
     counter = 1
@@ -211,6 +281,8 @@ def _zip_into(
             part_path=part_path,
             written=written,
             video=video,
+            kinds=kinds,
+            only_ids=only_ids,
         )
         if not count:
             raise ServerErrors.no_books_to_export
@@ -244,7 +316,15 @@ def start_library_zip(body: LibraryZipRequest = Body()) -> Dict[str, Any]:
 
     def work(progress: Callable[..., None], stop: Event) -> Dict[str, Any]:
         return _zip_into(
-            folder, body.nsfw, body.complete_only, progress, stop, body.per_part, body.video
+            folder,
+            body.nsfw,
+            body.complete_only,
+            progress,
+            stop,
+            body.per_part,
+            body.video,
+            _chosen(body.kinds),
+            _chosen(body.novel_ids),
         )
 
     try:
@@ -337,6 +417,59 @@ def import_file(
         archive_name=file.name,
         archive_size=size,
         keep_archive=True,
+    )
+
+
+@router.post("/import-videos", summary="Add a film or a show from this computer to the library")
+def import_videos(
+    body: ImportVideosRequest = Body(),
+    user: User = Security(ensure_admin),
+) -> Any:
+    """Add a video file as a film, or a folder of them as a show, to watch in the Reader.
+
+    An MP4 on the library's own drive is linked, not copied; another kind is
+    put into an MP4. Followed like an import: `GET /job/{id}`.
+    """
+    from ...services.own_videos import PLAYS_AS_IS, plan
+
+    path = Path(body.path.strip()).expanduser()
+    if not path.is_absolute():
+        raise ServerErrors.invalid_input.with_extra(f"{path} cannot be found")
+    try:
+        found = plan(path, (body.title or "").strip() or None, body.kind)
+    except ValueError as error:
+        raise ServerErrors.invalid_input.with_extra(str(error)) from error
+    library = ctx.files.resolve("novels")
+    library.mkdir(parents=True, exist_ok=True)
+    # room is needed for what cannot be linked: another drive, or another kind of video
+    try:
+        same_drive = os.stat(path).st_dev == os.stat(library).st_dev
+        copied = sum(
+            episode.file.stat().st_size
+            for episode in found.episodes
+            if not same_drive or episode.file.suffix.lower() not in PLAYS_AS_IS
+        )
+        free = shutil.disk_usage(library).free
+    except OSError:
+        copied, free = 0, None
+    if free is not None and copied and free < copied + 1024 * 1024 * 1024:
+        raise ServerErrors.invalid_input.with_extra(
+            f"The library's drive has {format_size(free)} free, and adding {found.title} "
+            f"needs about {format_size(copied)}. Move the library to a bigger drive first "
+            "(Library and drives)"
+        )
+    return ctx.jobs.import_archive(
+        user,
+        archive_file=str(path),
+        archive_name=found.title,
+        archive_size=found.size,
+        keep_archive=True,
+        videos={
+            "title": found.title,
+            "kind": found.kind,
+            "episodes": len(found.episodes),
+            "seasons": len(found.seasons) if found.kind == "tv" else 0,
+        },
     )
 
 

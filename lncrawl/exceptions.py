@@ -270,6 +270,21 @@ def get_exception_handlers():
 
     def general_exception_handler(req: Request, err: Exception):
         logging.error(repr(err), exc_info=True)
+        from .utils.db_busy import is_busy
+
+        if is_busy(err):
+            # not a fault of the app or of what was asked: said so, in a way
+            # a page can act on (wait, and ask again)
+            return JSONResponse(
+                status_code=503,
+                headers={"Retry-After": "20"},
+                content={
+                    "error": "The library is busy",
+                    "detail": "Another task is writing to the library's database (a "
+                    "download, an import or a clean-up after starting). Nothing was "
+                    "changed: wait a minute and try again",
+                },
+            )
         # A bare "Internal Server Error" left the person at the app's own
         # computer with nothing to go on. They can read the log anyway, so they
         # are shown the reason; anyone else gets only where to find it.

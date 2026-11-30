@@ -461,6 +461,8 @@ _READER_HTML = """<!DOCTYPE html>
         <option value="">All media</option>
         <option value="novel">Light novels</option>
         <option value="anime">Anime</option>
+        <option value="movie">Movies</option>
+        <option value="tv">TV shows</option>
         <option value="comic">All comics</option>
         <option value="manga">Manga (Japanese)</option>
         <option value="manhwa">Manhwa (Korean)</option>
@@ -1174,7 +1176,14 @@ _READER_HTML = """<!DOCTYPE html>
   function mediaType(n) {
     var tags = (n.tags || []).join(" ").toLowerCase();
     // an anime's episodes are videos; its sources tag it so
-    if (!n.manga) return (" " + tags + " ").indexOf(" anime ") >= 0 ? "anime" : "novel";
+    if (!n.manga) {
+      if ((" " + tags + " ").indexOf(" anime ") >= 0) return "anime";
+      // a film or a show added from this computer, or from a site of them: tagged so, whole
+      var own = (n.tags || []).map(function (t) { return String(t).toLowerCase(); });
+      if (own.indexOf("tv show") >= 0) return "tv";
+      if (own.indexOf("movie") >= 0) return "movie";
+      return "novel";
+    }
     if (tags.indexOf("manhwa") >= 0) return "manhwa";
     if (tags.indexOf("manhua") >= 0) return "manhua";
     var lang = (n.language || "").toLowerCase().slice(0, 2);
@@ -1483,13 +1492,17 @@ _READER_HTML = """<!DOCTYPE html>
   // With a kind chosen, a search or a filter, the full list shows instead.
   // An anime that is one film, not a series of episodes: its site tags it a
   // movie, or its title says so.
+  // watched, not read: its chapters are episodes, each a video kept in the library
+  function isVideo(n) { var k = mediaType(n || {}); return k === "anime" || k === "movie" || k === "tv"; }
   function isMovie(n) {
-    if (!n || mediaType(n) !== "anime") return false;
+    if (!n) return false;
+    if (mediaType(n) === "movie") return true;
+    if (mediaType(n) !== "anime") return false;
     var tags = (n.tags || []).join(" ").toLowerCase();
     return /(^| )(movie|film)( |$)/.test(tags) || ((n.chapter_count || 0) <= 1 && /\b(movie|film)\b/i.test(n.title || ""));
   }
-  var KIND_NAMES = { anime: "Anime", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novels" };
-  var KIND_ONE = { anime: "Anime", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novel" };
+  var KIND_NAMES = { anime: "Anime", movie: "Movies", tv: "TV shows", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novels" };
+  var KIND_ONE = { anime: "Anime", movie: "Movie", tv: "TV show", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novel" };
   var homeDisk = { storage: null, jobs: null, at: 0 };
   var HOME = "lncrawl_reader_home";  // "all": open on the full list instead of the home rows
   function homeFiltered() {
@@ -1498,7 +1511,7 @@ _READER_HTML = """<!DOCTYPE html>
     return !!(els["search"].value.trim() || v("lib-kind") || v("lib-dl") || v("lib-tag") || v("lib-shelf") ||
       v("lib-favonly") || v("lib-noch") || lib.cat || lib.manage || lib.everyOne);
   }
-  function homeUnit(n) { return mediaType(n) === "anime" ? "episodes" : "chapters"; }
+  function homeUnit(n) { return isVideo(n) ? "episodes" : "chapters"; }
   function homeLine(n) {
     var total = n.chapter_count || 0, got = (lib.got && lib.got[n.id]) || 0;
     if (isMovie(n)) return { text: "Movie" + (lib.got && !got ? " · not downloaded" : ""), part: false };
@@ -1622,7 +1635,7 @@ _READER_HTML = """<!DOCTYPE html>
         var txt = document.createElement("div");
         var kick = document.createElement("div"); kick.className = "kicker"; kick.textContent = "Pick up where you left off";
         var h = document.createElement("h2"); h.textContent = n0.title || "Untitled";
-        var unit = mediaType(n0) === "anime" ? "Episode " : "Chapter ";
+        var unit = isVideo(n0) ? "Episode " : "Chapter ";
         var where = document.createElement("div"); where.className = "where";
         var at0 = watchedText(r0.pe);
         where.textContent = (isMovie(n0) ? "Movie" + (at0 ? " · stopped at " + at0 : "")
@@ -1637,7 +1650,7 @@ _READER_HTML = """<!DOCTYPE html>
         resume.textContent = isMovie(n0) ? (at0 ? "Resume at " + clock(r0.pe.t) : "Watch the film")
           : "Resume " + unit.toLowerCase() + (r0.pe.serial || "") + (at0 ? " at " + clock(r0.pe.t) : "");
         resume.addEventListener("click", function () { current = { novel: n0, chapters: [], offset: 0 }; openChapter(r0.pe.id); });
-        var open = document.createElement("button"); open.className = "ghost"; open.textContent = mediaType(n0) === "anime" ? "Episodes" : "Chapters";
+        var open = document.createElement("button"); open.className = "ghost"; open.textContent = isVideo(n0) ? "Episodes" : "Chapters";
         open.addEventListener("click", function () { openNovel(n0); });
         txt.appendChild(resume); txt.appendChild(open);
         now.appendChild(txt); hero.appendChild(now);
@@ -1651,7 +1664,7 @@ _READER_HTML = """<!DOCTYPE html>
           var sm = document.createElement("small");
           var atr = watchedText(r.pe);
           sm.textContent = isMovie(r.n) ? "Movie" + (atr ? " · " + atr : "")
-            : KIND_ONE[mediaType(r.n)] + (r.pe.serial ? " · " + (mediaType(r.n) === "anime" ? "Episode " : "Chapter ") + r.pe.serial + (r.n.chapter_count ? " of " + r.n.chapter_count : "") : "") + (atr ? " · " + atr : "");
+            : KIND_ONE[mediaType(r.n)] + (r.pe.serial ? " · " + (isVideo(r.n) ? "Episode " : "Chapter ") + r.pe.serial + (r.n.chapter_count ? " of " + r.n.chapter_count : "") : "") + (atr ? " · " + atr : "");
           t.appendChild(b); t.appendChild(sm);
           m.appendChild(im); m.appendChild(t);
           if (watchedPct(r.n, r.pe)) { var pm = document.createElement("div"); pm.className = "pm"; var pi = document.createElement("i"); pi.style.width = watchedPct(r.n, r.pe) + "%"; pm.appendChild(pi); m.appendChild(pm); }
@@ -1668,7 +1681,7 @@ _READER_HTML = """<!DOCTYPE html>
 
     tab("home", "Home", 0);
     tab("all", "Everything", all.length);
-    ["anime", "manga", "manhwa", "manhua", "novel"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
+    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
     if (partials) tab("partial", "Not fully downloaded", partials);
     box.appendChild(tabs);
     var rowsBox = document.getElementById("lib-rows");
@@ -1684,7 +1697,7 @@ _READER_HTML = """<!DOCTYPE html>
     homeRow(box, "New since you last read", fresh);
     var added = all.slice().sort(function (a, b) { return (b.created_at || 0) - (a.created_at || 0); }).slice(0, ROW).map(function (n) { return homeItem(n); });
     homeRow(box, "Recently added", added);
-    ["anime", "manga", "manhwa", "manhua", "novel"].forEach(function (k) {
+    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel"].forEach(function (k) {
       var items = all.filter(function (n) { return mediaType(n) === k; });
       items.sort(function (a, b) { return ((posOf(b.id) || {}).ts || b.created_at || 0) - ((posOf(a.id) || {}).ts || a.created_at || 0); });
       homeRow(box, KIND_NAMES[k], items.slice(0, ROW).map(function (n) { return homeItem(n); }), items.length, k);
@@ -1929,7 +1942,7 @@ _READER_HTML = """<!DOCTYPE html>
         var at = watchedText(pe);
         line.textContent = (progressOf(n) === "finished" ? "✓ Finished" : "▶ Resume") + (isMovie(n)
           ? (at ? " · " + at : "")
-          : (pe.serial ? (" · " + (mediaType(n) === "anime" ? "ep " : "ch ") + pe.serial + (n.chapter_count ? " / " + n.chapter_count : "")) : "") + (at ? " · " + at : ""));
+          : (pe.serial ? (" · " + (isVideo(n) ? "ep " : "ch ") + pe.serial + (n.chapter_count ? " / " + n.chapter_count : "")) : "") + (at ? " · " + at : ""));
         body.appendChild(line);
         var pct = watchedPct(n, pe);
         if (pct) {
@@ -3171,7 +3184,7 @@ _READER_HTML = """<!DOCTYPE html>
       if (!current.novel || current.novel.id !== novelId) return;
       // in plain words, and only the counts that are not nought
       var film = isMovie(current.novel) && report.total === 1;
-      var unit = film ? "film" : mediaType(current.novel) === "anime" ? "episode" : "chapter";
+      var unit = film ? "film" : isVideo(current.novel) ? "episode" : "chapter";
       var many = function (n) { return n + " " + unit + (n === 1 ? "" : "s"); };
       els["novel-completeness"].textContent = (report.complete
         ? "Complete · " + (report.total === 1 ? "the " + unit + " is" : "all " + many(report.total) + " are") + " on disk"
@@ -3181,7 +3194,10 @@ _READER_HTML = """<!DOCTYPE html>
           (report.empty ? " · " + report.empty + " the site gives empty" : "")) +
         (report.skipped ? " · " + report.skipped + " done without" : "");
       // retrying is for what is missing: nothing to retry on a complete one
-      els["repair-btn"].classList.toggle("hidden", !!report.complete);
+      // one added from this computer has no site to fetch what is missing from:
+      // it is added again from its folder (Tools, Import books)
+      var own = (current.novel.domain || "") === "videos.local";
+      els["repair-btn"].classList.toggle("hidden", !!report.complete || own);
       // the library's badge counted fewer than are here: it is counted again
       if (lib.got && (lib.got[novelId] || 0) !== report.downloaded) loadDownloadedCounts();
       // chapters tried and lost can be done without, so the novel counts as complete
@@ -3364,7 +3380,7 @@ _READER_HTML = """<!DOCTYPE html>
   });
   function renderNovelHeader(novel) {
     els["novel-title"].textContent = novel.title || "Untitled";
-    var cnt = novel.chapter_count || 0, word = mediaType(novel) === "anime" ? "episode" : "chapter";
+    var cnt = novel.chapter_count || 0, word = isVideo(novel) ? "episode" : "chapter";
     els["novel-meta"].textContent = [novel.authors || "", isMovie(novel) && cnt <= 1 ? "Movie" : cnt + " " + word + (cnt === 1 ? "" : "s"), novel.domain || "",
       rankOf(novel) !== Infinity ? "#" + novel.extra.rank + " on " + (novel.domain || "its site") : ""]
       .filter(Boolean).join("  ·  ");
@@ -3412,7 +3428,7 @@ _READER_HTML = """<!DOCTYPE html>
 
   function openNovel(novel) {
     current = { novel: novel, chapters: [], offset: 0, chapterId: null };
-    var anime = mediaType(novel) === "anime";
+    var anime = isVideo(novel);
     els["novel-completeness"].textContent = "Checking what is on disk…";
     els["repair-btn"].classList.add("hidden");  // shown once something is found missing
     els["repair-btn"].textContent = isMovie(novel) ? "Download the film again" : anime ? "Retry the missing episodes" : "Retry missing chapters and rebuild EPUB";
@@ -3458,7 +3474,7 @@ _READER_HTML = """<!DOCTYPE html>
     els["continue-btn"].classList.toggle("hidden", !pe);
     var at = watchedText(pe);
     els["continue-btn"].textContent = isMovie(current.novel) ? (at ? "▶ Resume at " + at : "▶ Watch the film")
-      : mediaType(current.novel || {}) === "anime"
+      : isVideo(current.novel)
       ? (pe && pe.serial ? "▶ Episode " + pe.serial + (at ? " · resume at " + at : "") : "▶ Watch")
       : (pe && pe.serial ? "▶ Continue · ch " + pe.serial : "▶ Continue reading");
     els["continue-btn"].onclick = function () { if (pe) openChapter(pe.id); };

@@ -1,0 +1,133 @@
+import importlib.util
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+SOURCE = Path(__file__).resolve().parents[1] / "sources" / "en" / "a" / "archiveorg.py"
+spec = importlib.util.spec_from_file_location("archiveorg_source", SOURCE)
+assert spec is not None and spec.loader is not None
+archiveorg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(archiveorg)
+
+# an item as the Archive's metadata API gives it: each upload, and the copies made of it
+FILM = {
+    "metadata": {
+        "title": "A Festival",
+        "description": "<p>Four <b>shorts</b>.</p>",
+        "subject": "comedy;silent",
+        "creator": "Someone",
+    },
+    "files": [
+        {"name": "fest.mpeg", "format": "MPEG2", "source": "original", "size": "2814887940"},
+        {"name": "fest.mp4", "format": "h.264", "source": "derivative", "original": "fest.mpeg"},
+        {
+            "name": "fest_512kb.mp4",
+            "format": "512Kb MPEG4",
+            "source": "derivative",
+            "original": "fest.mpeg",
+        },
+        {
+            "name": "fest.ogv",
+            "format": "Ogg Video",
+            "source": "derivative",
+            "original": "fest.mpeg",
+        },
+        {"name": "fest.asr.srt", "format": "SubRip", "source": "original"},
+    ],
+}
+SHOW = {
+    "metadata": {"title": "A Serial", "subject": ["Adventure"]},
+    "files": [
+        {"name": "Chapter 10.mp4", "format": "MPEG4", "source": "original", "title": "The End"},
+        {"name": "Chapter 2.mp4", "format": "MPEG4", "source": "original"},
+        {"name": "Chapter 1.avi", "format": "Cinepack", "source": "original"},
+        {
+            "name": "Chapter 1.mp4",
+            "format": "h.264",
+            "source": "derivative",
+            "original": "Chapter 1.avi",
+        },
+        {
+            "name": "Chapter 1_512kb.mp4",
+            "format": "512Kb MPEG4",
+            "source": "derivative",
+            "original": "Chapter 1.avi",
+        },
+    ],
+}
+
+
+class InternetArchiveTests(unittest.TestCase):
+    def crawler(self, url: str, data: dict):
+        crawler = archiveorg.InternetArchiveCrawler(origin="https://archive.org/")
+        crawler.novel_url = url
+        patcher = patch.object(crawler, "get_json", return_value=data)
+        self.asked = patcher.start()
+        self.addCleanup(patcher.stop)
+        return crawler
+
+    def test_the_best_copy_of_each_video_is_taken_once(self) -> None:
+        self.assertEqual([f["name"] for f in archiveorg.videos_of(FILM["files"])], ["fest.mp4"])
+        self.assertEqual(
+            [f["name"] for f in archiveorg.videos_of(SHOW["files"])],
+            ["Chapter 1.mp4", "Chapter 2.mp4", "Chapter 10.mp4"],  # in natural order
+        )
+
+    def test_an_item_with_one_video_is_a_film(self) -> None:
+        crawler = self.crawler("https://archive.org/details/fest", FILM)
+        crawler.read_novel_info()
+        self.asked.assert_called_once_with("https://archive.org/metadata/fest")
+        self.assertEqual(
+            (crawler.novel_title, crawler.novel_synopsis), ("A Festival", "Four  shorts .")
+        )
+        self.assertEqual(crawler.novel_tags, ["Movie", "Comedy", "Silent"])
+        self.assertEqual(crawler.novel_cover, "https://archive.org/services/img/fest")
+        (chapter,) = crawler.chapters
+        self.assertEqual(
+            (chapter.title, chapter.url),
+            ("A Festival", "https://archive.org/download/fest/fest.mp4"),
+        )
+        crawler.download_chapter_body(chapter)
+        self.assertEqual(chapter["video"], {"url": "https://archive.org/download/fest/fest.mp4"})
+
+    def test_an_item_with_several_is_a_show_of_episodes(self) -> None:
+        crawler = self.crawler("https://archive.org/details/a-serial", SHOW)
+        crawler.read_novel_info()
+        self.assertEqual(crawler.novel_tags, ["TV Show", "Adventure"])
+        self.assertEqual([c.title for c in crawler.chapters], ["Chapter 1", "Chapter 2", "The End"])
+        self.assertEqual(
+            crawler.chapters[0].url, "https://archive.org/download/a-serial/Chapter%201.mp4"
+        )
+
+    def test_an_item_with_no_video_and_a_link_that_is_no_item_say_so(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no video"):
+            self.crawler(
+                "https://archive.org/details/book", {"metadata": {}, "files": []}
+            ).read_novel_info()
+        with self.assertRaisesRegex(ValueError, "not an Internet Archive item"):
+            self.crawler("https://archive.org/about", FILM).read_novel_info()
+
+    def test_searching_stays_in_the_film_and_television_collections(self) -> None:
+        crawler = self.crawler(
+            "https://archive.org/",
+            {"response": {"docs": [{"identifier": "fest", "title": "A Festival", "year": 1938}]}},
+        )
+        found = crawler.search_novel('night "of" the dead')
+        asked = self.asked.call_args[0][0]
+        self.assertIn("collection%3A%28feature_films+OR+classic_tv", asked)
+        self.assertIn("title%3A%28%22night++of++the+dead%22%29", asked)
+        self.assertEqual(
+            found,
+            [
+                {
+                    "title": "A Festival",
+                    "url": "https://archive.org/details/fest",
+                    "info": "1938",
+                    "cover": "https://archive.org/services/img/fest",
+                }
+            ],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

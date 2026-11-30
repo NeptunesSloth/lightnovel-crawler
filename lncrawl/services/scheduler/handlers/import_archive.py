@@ -50,11 +50,16 @@ class ImportArchiveHandler(BaseHandler):
         # an upload by its place in the library
         given = Path(archive_file)
         path = given if given.is_absolute() else ctx.files.resolve(archive_file)
-        if not path.is_file():
+        # a film or a show on this computer is added from its file or its folder
+        videos = self.job.extra.get("videos")
+        if videos is not None and not path.exists():
+            raise HandlerException(f"{path} is no longer there")
+        if videos is None and not path.is_file():
             raise HandlerException(f"The uploaded archive is no longer available: {archive_name}")
 
         self._set_running()
-        self._set_extra(archive_size=path.stat().st_size)
+        if videos is None:
+            self._set_extra(archive_size=path.stat().st_size)
 
         last_report = 0.0
 
@@ -77,13 +82,27 @@ class ImportArchiveHandler(BaseHandler):
             )
 
         try:
-            stats = import_archive(
-                path,
-                archive_name,
-                user_id=self.job.user_id,
-                signal=self.signal,
-                on_progress=on_progress,
-            )
+            if videos is not None:
+                from ....services.own_videos import add as add_videos
+
+                try:
+                    stats = add_videos(
+                        path,
+                        title=videos.get("title") or None,
+                        kind=videos.get("kind") or None,
+                        signal=self.signal,
+                        on_progress=on_progress,
+                    )
+                except ValueError as error:
+                    raise HandlerException(str(error)) from error
+            else:
+                stats = import_archive(
+                    path,
+                    archive_name,
+                    user_id=self.job.user_id,
+                    signal=self.signal,
+                    on_progress=on_progress,
+                )
         except AbortedException:
             # Stopped part way (the app closing, a library move): the upload is
             # what the import carries on from at the next start. It used to be

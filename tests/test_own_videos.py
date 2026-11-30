@@ -1,0 +1,185 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+import sqlmodel as sq
+import test_novel_repair
+
+from lncrawl.dao import Chapter, Novel, Volume
+from lncrawl.services import importer, library_videos, own_videos
+
+MP4 = b"\0\0\0\x18ftypmp42" + b"v" * 4000
+
+
+def files(root: Path, *names: str) -> None:
+    for name in names:
+        file = root / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(MP4 + name.encode())
+
+
+class WhatIsAtAPathTests(unittest.TestCase):
+    """A film or a show is told from its files' names and folders."""
+
+    def setUp(self) -> None:
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_one_video_is_a_film_named_from_its_file(self) -> None:
+        files(self.root, "The.Big.Sleep.1946.1080p.BluRay.x264.mkv")
+        film = own_videos.plan(self.root / "The.Big.Sleep.1946.1080p.BluRay.x264.mkv")
+        self.assertEqual(
+            (film.kind, film.title, len(film.episodes)), ("movie", "The Big Sleep 1946", 1)
+        )
+
+    def test_a_film_in_a_folder_with_its_sample_and_subtitles(self) -> None:
+        files(self.root, "Night (1968)/night.mp4", "Night (1968)/sample.mp4")
+        (self.root / "Night (1968)" / "night.en.srt").write_text(
+            "1\n00:00:01,000 --> 00:00:02,000\nHi\n"
+        )
+        (self.root / "Night (1968)" / "poster.jpg").write_bytes(b"jpg")
+        film = own_videos.plan(self.root / "Night (1968)")
+        self.assertEqual((film.kind, film.title), ("movie", "Night (1968)"))
+        self.assertEqual(film.episodes[0].file.name, "night.mp4")  # not the sample
+        self.assertEqual([lang for lang, _ in film.episodes[0].subtitles], ["en"])
+        self.assertEqual(film.cover, self.root / "Night (1968)" / "poster.jpg")
+
+    def test_a_show_is_put_in_order_by_season_and_episode_however_it_is_named(self) -> None:
+        files(
+            self.root / "Show",
+            "Season 2/Show - 2x01 - Back.mp4",
+            "Season 1/Show.S01E10.The.End.720p.mkv",
+            "Season 1/Show.S01E02.mkv",
+            "Season 1/Show.S01E01.Pilot.mkv",
+            "Specials/Behind the scenes.mp4",
+        )
+        show = own_videos.plan(self.root / "Show")
+        self.assertEqual((show.kind, show.title, show.seasons), ("tv", "Show", [0, 1, 2]))
+        self.assertEqual(
+            [(e.season, e.number, e.title) for e in show.episodes],
+            [
+                (1, 1, "Season 1 Episode 1: Pilot"),
+                (1, 2, "Season 1 Episode 2"),
+                (1, 10, "Season 1 Episode 10: The End"),
+                (2, 1, "Season 2 Episode 1: Back"),
+                (0, 1, "Special 1"),
+            ],
+        )
+
+    def test_episodes_with_no_numbers_go_by_their_names_in_natural_order(self) -> None:
+        files(self.root / "Lectures", "Part 10.mp4", "Part 2.mp4", "Part 1.mp4")
+        show = own_videos.plan(self.root / "Lectures")
+        self.assertEqual(
+            [e.file.name for e in show.episodes], ["Part 1.mp4", "Part 2.mp4", "Part 10.mp4"]
+        )
+        self.assertEqual([e.number for e in show.episodes], [1, 2, 3])
+
+    def test_what_cannot_be_added_says_why(self) -> None:
+        files(self.root, "notes.txt")
+        with self.assertRaisesRegex(ValueError, "not a video"):
+            own_videos.plan(self.root / "notes.txt")
+        (self.root / "Empty").mkdir()
+        with self.assertRaisesRegex(ValueError, "No videos were found"):
+            own_videos.plan(self.root / "Empty")
+
+
+class IntoTheLibraryTests(unittest.TestCase):
+    """A film or a show added is watched like an anime, and carried by the library ZIP."""
+
+    def setUp(self) -> None:
+        fixture = test_novel_repair.NovelRepairTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.ctx = fixture.ctx
+        self.ctx.tags = SimpleNamespace(insert=MagicMock())
+        for module in (importer, own_videos, library_videos):
+            fixture.stack.enter_context(patch.object(module, "ctx", self.ctx))
+        self.root = Path(self.ctx.config.app.app_dir)
+        self.mine = self.root / "my videos"
+
+    def novel(self, title: str) -> Novel:
+        with self.ctx.db.session() as sess:
+            return sess.exec(sq.select(Novel).where(Novel.title == title)).one()
+
+    def test_a_film_is_one_video_to_watch_tagged_as_a_movie(self) -> None:
+        files(self.mine, "Night.mp4")
+        (self.mine / "Night.srt").write_text("1\n00:00:01,000 --> 00:00:02,500\nHello\n")
+        stats = own_videos.add(self.mine / "Night.mp4")
+        self.assertEqual((stats.novels, stats.chapters, stats.failed), (1, 1, 0))
+        self.assertEqual(stats.size_read, stats.size)
+        novel = self.novel("Night")
+        self.assertEqual((novel.tags, novel.domain), (["Movie"], "videos.local"))
+        folder = self.root / "novels" / novel.id / "videos"
+        self.assertEqual(
+            (folder / "000001.mp4").read_bytes(), (self.mine / "Night.mp4").read_bytes()
+        )
+        # on the library's own drive it is the same file under a second name, not a copy
+        self.assertTrue((folder / "000001.mp4").samefile(self.mine / "Night.mp4"))
+        subtitles = (folder / "000001.und.vtt").read_text()
+        self.assertTrue(subtitles.startswith("WEBVTT"))
+        self.assertIn("00:00:01.000 --> 00:00:02.500", subtitles)
+        with self.ctx.db.session() as sess:
+            (chapter,) = sess.exec(sq.select(Chapter).where(Chapter.novel_id == novel.id)).all()
+        self.assertTrue(chapter.is_done)
+        body = self.ctx.files.load_text(chapter.content_file)
+        self.assertIn('src="videos/000001.mp4"', body)
+        self.assertIn('src="videos/000001.und.vtt"', body)
+
+    def test_a_show_has_its_seasons_and_added_again_takes_the_new_episode(self) -> None:
+        files(
+            self.mine / "Show", "Season 1/S01E01.mp4", "Season 1/S01E02.mp4", "Season 2/S02E01.mp4"
+        )
+        first = own_videos.add(self.mine / "Show")
+        self.assertEqual((first.novels, first.chapters), (1, 3))
+        novel = self.novel("Show")
+        self.assertEqual(novel.tags, ["TV Show"])
+        with self.ctx.db.session() as sess:
+            seasons = sess.exec(
+                sq.select(Volume).where(Volume.novel_id == novel.id).order_by(Volume.serial)
+            ).all()
+        self.assertEqual([s.title for s in seasons], ["Season 1", "Season 2"])
+
+        files(self.mine / "Show", "Season 2/S02E02.mp4")
+        again = own_videos.add(self.mine / "Show")
+        self.assertEqual((again.novels, again.updated, again.chapters), (0, 1, 1))
+        with self.ctx.db.session() as sess:
+            rows = sess.exec(
+                sq.select(Chapter).where(Chapter.novel_id == novel.id).order_by(Chapter.serial)
+            ).all()
+        self.assertEqual(
+            [r.title for r in rows],
+            [f"Season {s} Episode {e}" for s, e in ((1, 1), (1, 2), (2, 1), (2, 2))],
+        )
+        self.assertTrue(all(r.is_done for r in rows))
+
+    def test_a_video_that_cannot_be_made_an_mp4_is_named_and_the_rest_come_in(self) -> None:
+        files(self.mine / "Mixed", "Episode 1.mp4", "Episode 2.mkv")
+        with patch.object(own_videos, "_into_mp4", side_effect=ValueError("no ffmpeg here")):
+            stats = own_videos.add(self.mine / "Mixed")
+        self.assertEqual((stats.chapters, stats.failed), (1, 1))
+        (report,) = stats.fail_report()
+        self.assertEqual(
+            (report["said"], report["examples"]), ("no ffmpeg here", ["Episode 2.mkv"])
+        )
+        with self.ctx.db.session() as sess:
+            rows = sess.exec(
+                sq.select(Chapter)
+                .where(Chapter.novel_id == self.novel("Mixed").id)
+                .order_by(Chapter.serial)
+            ).all()
+        self.assertEqual([r.is_done for r in rows], [True, False])  # listed, to add again later
+
+    def test_what_was_added_goes_in_the_library_zip_as_a_series(self) -> None:
+        files(self.mine / "Show", "S01E01.mp4", "S01E02.mp4")
+        own_videos.add(self.mine / "Show")
+        found = [s for s in library_videos.collect_series() if s.title == "Show"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(sorted(f.name for f in found[0].files), ["000001.mp4", "000002.mp4"])
+        self.assertTrue(found[0].complete)
+
+
+if __name__ == "__main__":
+    unittest.main()

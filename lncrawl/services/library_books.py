@@ -8,7 +8,7 @@ than its newest chapter, gets one made from the chapters already saved.
 
 import logging
 from threading import Event
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import sqlmodel as sq
 
@@ -77,10 +77,20 @@ def make_missing_books(
     complete_only: bool,
     progress: Optional[Callable[..., None]] = None,
     stop: Optional[Event] = None,
+    kinds: Optional[Set[str]] = None,
+    only_ids: Optional[Set[str]] = None,
 ) -> Tuple[int, int]:
-    """Make the e-books the library ZIP would otherwise go without; (made, failed)."""
+    """Make the e-books the library ZIP would otherwise go without; (made, failed).
+
+    Only of the kinds ("novel", "manga") and the novels wanted in the ZIP: an
+    e-book is not made of 900 novels for a ZIP of three.
+    """
     say = progress or (lambda *args, **kwargs: None)
     todo = novels_needing_books(complete_only)
+    if kinds is not None:
+        todo = [novel for novel in todo if ("manga" if novel["manga"] else "novel") in kinds]
+    if only_ids is not None:
+        todo = [novel for novel in todo if novel["id"] in only_ids]
     made = failed = 0
     for index, novel in enumerate(todo):
         if stop is not None and stop.is_set():
