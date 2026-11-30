@@ -99,6 +99,21 @@ class BigBookTests(unittest.TestCase):
         self.assertIn("Permission denied while making a working copy of it in", report["said"])
         self.assertEqual(report["examples"], ["books/Big One.txt", "books/Big Two.txt"])
 
+    def test_a_zip_that_will_not_be_read_is_blamed_not_the_library(self) -> None:
+        opened = zipfile.ZipFile.open
+
+        def refusing(archive, name, *args, **kwargs):
+            member = name.filename if isinstance(name, zipfile.ZipInfo) else name
+            if member.startswith("books/"):
+                raise PermissionError(13, "Permission denied")
+            return opened(archive, name, *args, **kwargs)
+
+        with patch.object(zipfile.ZipFile, "open", refusing):
+            stats = importer.import_archive(self.archive, "library.zip")
+        (report,) = stats.fail_report()
+        self.assertEqual((report["reason"], report["count"]), ("ZipReadError", 3))
+        self.assertIn("would not be read", report["meaning"])
+
     def test_a_book_stored_as_it_is_is_never_too_large_but_one_packed_small_is(self) -> None:
         packed = self.root / "packed.zip"
         with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:

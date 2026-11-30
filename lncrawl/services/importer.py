@@ -193,6 +193,8 @@ FAIL_MEANINGS: Dict[str, str] = {
     "BadZipFile": "damaged, or not the e-book its name says it is",
     "OperationalError": "the library's database was busy or could not be written",
     "PermissionError": "Windows would not let the app write it (in use, or no access)",
+    "ZipReadError": "the ZIP itself would not be read at that point (another program "
+    "holding it, a cloud-synced or failing drive)",
     "SpoolError": "too big to read in memory, and its working copy could not be made",
     "VideoNotStored": "a series some of whose episodes' videos could not be copied in "
     "(import the ZIP again once the drive has room)",
@@ -321,7 +323,10 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                 # with where it happened: "Permission denied" alone, 936 times
                 # over, did not say whether the ZIP or the library refused
                 logger.warning(f"Could not read {info.filename}: {e}", exc_info=True)
-                stats.fail(type(e).__name__, info.filename, str(e))
+                # only a working copy that could not be written is the library's fault
+                wrote = isinstance(e, SpoolError) and not e.reading
+                reason = "SpoolError" if wrote else "ZipReadError"
+                stats.fail(reason, info.filename, f"{type(e).__name__}: {e}")
                 continue
             yield member, payload, member_fmt
             if isinstance(payload, Path):
@@ -404,7 +409,9 @@ class _Spool:
             if target.parent not in self.made:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 self.made.append(target.parent)
+            reading = True  # opening a member reads the archive
             with zf.open(info) as src:
+                reading = False
                 step = f"making a working copy of it in {target.parent}"
                 with target.open("wb") as dst:
                     while True:
