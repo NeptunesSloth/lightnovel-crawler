@@ -69,6 +69,8 @@ MAX_MEMBER_BYTES = 8 * 1024 * 1024 * 1024
 # book is tried this many times in a folder, a little longer apart each time.
 SPOOL_TRIES = 3
 SPOOL_WAIT = 0.5
+# how long to wait before opening a ZIP again that stopped being readable
+REOPEN_WAIT = 3.0
 
 # A member above this is copied to a temporary file and read from there rather
 # than held in memory whole.
@@ -193,6 +195,10 @@ FAIL_MEANINGS: Dict[str, str] = {
     "BadZipFile": "damaged, or not the e-book its name says it is",
     "OperationalError": "the library's database was busy or could not be written",
     "PermissionError": "Windows would not let the app write it (in use, or no access)",
+    # Windows gives a drive's read errors (bad sectors, CRC) as errno 13 or 22
+    "ZipReadError": "the ZIP itself would not be read at that point: most often bad "
+    "sectors on the drive it is on (Windows calls a read error 'Permission denied' or "
+    "'Invalid argument'); back that drive up and check its health",
     "SpoolError": "too big to read in memory, and its working copy could not be made",
     "VideoNotStored": "a series some of whose episodes' videos could not be copied in "
     "(import the ZIP again once the drive has room)",
@@ -311,23 +317,46 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                 continue
             payload: Payload
             try:
-                if info.file_size > SPOOL_BYTES:
-                    payload = spool.copy(zf, info, index, signal)
-                else:
-                    payload = zf.read(info)
+                try:
+                    payload = _read_member(zf, spool, info, index, signal)
+                except Exception as first:
+                    if isinstance(first, AbortedException) or not isinstance(opener, Path):
+                        raise
+                    if isinstance(first, SpoolError) and not first.reading:
+                        raise  # the working copy, not the ZIP: reopening mends nothing
+                    # A drive that dropped off for a moment (a USB disk) leaves the
+                    # open file dead: every later book failed at once. Opened again.
+                    logger.info(f"Reading {info.filename} failed ({first}); opening the ZIP again")
+                    if signal.wait(REOPEN_WAIT):
+                        raise AbortedException() from first
+                    zf.close()
+                    zf = zipfile.ZipFile(opener)
+                    payload = _read_member(zf, spool, info, index, signal)
             except AbortedException:
                 raise
             except Exception as e:
                 # with where it happened: "Permission denied" alone, 936 times
                 # over, did not say whether the ZIP or the library refused
                 logger.warning(f"Could not read {info.filename}: {e}", exc_info=True)
-                stats.fail(type(e).__name__, info.filename, str(e))
+                # only a working copy that could not be written is the library's fault
+                wrote = isinstance(e, SpoolError) and not e.reading
+                reason = "SpoolError" if wrote else "ZipReadError"
+                stats.fail(reason, info.filename, f"{type(e).__name__}: {e}")
                 continue
             yield member, payload, member_fmt
             if isinstance(payload, Path):
                 payload.unlink(missing_ok=True)
         stats.size_read += stats.size_now
         stats.size_now = 0
+
+
+def _read_member(
+    zf: zipfile.ZipFile, spool: "_Spool", info: zipfile.ZipInfo, index: int, signal: Event
+) -> Payload:
+    """A book of the archive: in memory, or a working copy when it is big."""
+    if info.file_size > SPOOL_BYTES:
+        return spool.copy(zf, info, index, signal)
+    return zf.read(info)
 
 
 class SpoolError(OSError):
@@ -404,7 +433,9 @@ class _Spool:
             if target.parent not in self.made:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 self.made.append(target.parent)
+            reading = True  # opening a member reads the archive
             with zf.open(info) as src:
+                reading = False
                 step = f"making a working copy of it in {target.parent}"
                 with target.open("wb") as dst:
                     while True:
