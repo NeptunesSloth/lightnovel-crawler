@@ -1910,8 +1910,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
         dropImportLine(id);
         if (status === "SUCCESS" && ex.videos) {
           log((ex.imported ? "Added " : "Brought up to date: ") + name + " — " + (ex.chapters || 0) +
-            " video(s) added" + ". Watch it in the Reader, under " +
-            (ex.videos.kind === "movie" ? "Movies" : "TV shows") + ".", "log-ok");
+            " video(s) added" + (ex.videos.titles > 1 ? ", " + (ex.imported || 0) + " new film(s)" : "") +
+            ". Watch it in the Reader, under " + (ex.videos.kind === "movie" ? "Movies" : "TV shows") + ".", "log-ok");
           if (ex.failed) {
             log("  " + ex.failed + " video(s) could not be added:", "log-err");
             importFailReasons(ex);
@@ -2577,10 +2577,11 @@ _TOOLS_HTML = """<!DOCTYPE html>
     api("/admin/import-videos", { method: "POST", body: JSON.stringify(body) })
       .then(function (job) {
         var v = (job.extra || {}).videos || {};
-        var what = v.kind === "movie" ? "a film" : "a show of " + v.episodes + " episode(s)" +
-          (v.seasons > 1 ? " in " + v.seasons + " seasons" : "");
-        log("Adding " + (v.title || "it") + " (" + what + ") to the library…", "log-info");
-        pollImport(job.id, v.title || "video", 0);
+        var name = v.title || (job.extra || {}).archive_name || "video";
+        var what = v.titles > 1 ? v.titles + " films, each its own title" : v.kind === "movie" ? "a film"
+          : "a show of " + v.episodes + " episode(s)" + (v.seasons > 1 ? " in " + v.seasons + " seasons" : "");
+        log("Adding " + name + " (" + what + ") to the library…", "log-info");
+        pollImport(job.id, name, 0);
       })
       .catch(function (e) {
         if (e.status === 503 && (tried || 0) < BUSY_TRIES) {

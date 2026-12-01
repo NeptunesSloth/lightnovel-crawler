@@ -430,13 +430,13 @@ def import_videos(
     An MP4 on the library's own drive is linked, not copied; another kind is
     put into an MP4. Followed like an import: `GET /job/{id}`.
     """
-    from ...services.own_videos import PLAYS_AS_IS, plan
+    from ...services.own_videos import PLAYS_AS_IS, plans
 
     path = Path(body.path.strip()).expanduser()
     if not path.is_absolute():
         raise ServerErrors.invalid_input.with_extra(f"{path} cannot be found")
     try:
-        found = plan(path, (body.title or "").strip() or None, body.kind)
+        titles = plans(path, (body.title or "").strip() or None, body.kind)
     except ValueError as error:
         raise ServerErrors.invalid_input.with_extra(str(error)) from error
     library = ctx.files.resolve("novels")
@@ -446,6 +446,7 @@ def import_videos(
         same_drive = os.stat(path).st_dev == os.stat(library).st_dev
         copied = sum(
             episode.file.stat().st_size
+            for found in titles
             for episode in found.episodes
             if not same_drive or episode.file.suffix.lower() not in PLAYS_AS_IS
         )
@@ -454,21 +455,24 @@ def import_videos(
         copied, free = 0, None
     if free is not None and copied and free < copied + 1024 * 1024 * 1024:
         raise ServerErrors.invalid_input.with_extra(
-            f"The library's drive has {format_size(free)} free, and adding {found.title} "
+            f"The library's drive has {format_size(free)} free, and adding {path.name} "
             f"needs about {format_size(copied)}. Move the library to a bigger drive first "
             "(Library and drives)"
         )
+    one = titles[0] if len(titles) == 1 else None
     return ctx.jobs.import_archive(
         user,
         archive_file=str(path),
-        archive_name=found.title,
-        archive_size=found.size,
+        archive_name=one.title if one else f"{len(titles)} films from {path.name}",
+        archive_size=sum(found.size for found in titles),
         keep_archive=True,
         videos={
-            "title": found.title,
-            "kind": found.kind,
-            "episodes": len(found.episodes),
-            "seasons": len(found.seasons) if found.kind == "tv" else 0,
+            # a folder of films keeps each film's own name: no one title for all of them
+            "title": one.title if one else None,
+            "kind": one.kind if one else "movie",
+            "titles": len(titles),
+            "episodes": sum(len(found.episodes) for found in titles),
+            "seasons": len(one.seasons) if one and one.kind == "tv" else 0,
         },
     )
 
