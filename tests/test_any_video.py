@@ -32,6 +32,19 @@ class FakeYoutubeDL:
 
     pages = {
         "https://x.example/film": {"title": "A Film (1)", "extractor": "html5", "description": "D"},
+        # another site's player embedded in a page: unresolved, it says where it points
+        "https://x.example/novel": {
+            "_type": "url",
+            "ie_key": "Youtube",
+            "url": "https://www.youtube.com/embed/abc",
+        },
+        "https://x.example/trailers": {
+            "_type": "playlist",
+            "entries": [
+                {"_type": "url", "ie_key": "Youtube", "url": "https://www.youtube.com/embed/a"},
+                {"_type": "url", "ie_key": "Vimeo", "url": "https://player.vimeo.com/video/1"},
+            ],
+        },
         "https://x.example/show": {
             "_type": "playlist",
             "title": "A Show",
@@ -51,7 +64,7 @@ class FakeYoutubeDL:
     def __exit__(self, *exc):
         return False
 
-    def extract_info(self, url, download=False):
+    def extract_info(self, url, download=False, process=True):
         if url not in self.pages:
             raise RuntimeError(f"Unsupported URL: {url}")
         return dict(self.pages[url])
@@ -85,6 +98,24 @@ class WhatAPagePlaysTests(unittest.TestCase):
         self.assertIsNone(any_video.probe("https://x.example/words"))
         with patch.object(FakeYoutubeDL, "extract_info", side_effect=AssertionError("asked again")):
             self.assertIsNone(any_video.probe("https://x.example/words"))
+
+    def test_a_page_that_only_embeds_another_sites_player_plays_nothing_of_its_own(self) -> None:
+        self.assertIsNone(any_video.probe("https://x.example/novel"))
+        self.assertIsNone(any_video.probe("https://x.example/trailers"))
+        self.assertIsNotNone(
+            any_video.probe("https://x.example/show")
+        )  # its own videos still count
+
+    def test_a_refusal_is_asked_again_once_a_little_time_has_passed(self) -> None:
+        refused = RuntimeError("ERROR: [site] x: HTTP Error 429: Too many requests")
+        with patch.object(FakeYoutubeDL, "extract_info", side_effect=refused):
+            self.assertIsNone(any_video.probe("https://x.example/film"))
+        url, (at, found, reason) = (
+            "https://x.example/film",
+            any_video._probed["https://x.example/film"],
+        )
+        any_video._probed[url] = (at - any_video.REFUSED_KEEP - 1, found, reason)
+        self.assertIsNotNone(any_video.probe(url))  # the site answers now
 
     def test_a_site_that_refused_is_told_from_a_page_that_plays_nothing(self) -> None:
         refused = RuntimeError(

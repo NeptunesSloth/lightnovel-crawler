@@ -133,6 +133,28 @@ class BigBookTests(unittest.TestCase):
             stats = importer.import_archive(self.archive, "library.zip")
         self.assertEqual((stats.novels, stats.failed), (3, 0))
 
+    def test_a_drive_gone_for_good_is_not_waited_on_for_every_book(self) -> None:
+        import threading
+
+        waited = []
+
+        class Counting(threading.Event):
+            def wait(self, timeout=None):
+                waited.append(timeout)
+                return False
+
+        with zipfile.ZipFile(self.archive, "a", zipfile.ZIP_STORED) as archive:
+            for n in range(5):
+                archive.writestr(f"books/More {n}.txt", "Chapter 1\n\nmore")
+
+        def gone(*args, **kwargs):
+            raise OSError(22, "Invalid argument")
+
+        with patch.object(importer, "REOPEN_WAIT", 7), patch.object(zipfile.ZipFile, "open", gone):
+            stats = importer.import_archive(self.archive, "library.zip", signal=Counting())
+        self.assertEqual(stats.failed, 8)
+        self.assertEqual(waited, [7, 7])  # two reopens in vain, then no more waiting
+
     def test_a_book_stored_as_it_is_is_never_too_large_but_one_packed_small_is(self) -> None:
         packed = self.root / "packed.zip"
         with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:

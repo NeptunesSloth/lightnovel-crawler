@@ -71,6 +71,8 @@ SPOOL_TRIES = 3
 SPOOL_WAIT = 0.5
 # how long to wait before opening a ZIP again that stopped being readable
 REOPEN_WAIT = 3.0
+# reopens in a row that did not help, after which the rest of the books are not waited on
+REOPEN_GIVE_UP = 2
 
 # A member above this is copied to a temporary file and read from there rather
 # than held in memory whole.
@@ -269,6 +271,7 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
     if isinstance(opener, io.BytesIO):
         opener.seek(0)
 
+    reopened_in_vain = 0  # reopens in a row that did not mend the read
     with zipfile.ZipFile(opener) as zf, _Spool(ctx.files.resolve("imports")) as spool:
         members = [info for info in zf.infolist() if _is_book_member(info)]
         # anime and films: a folder each, known by the file that says what it is
@@ -324,14 +327,18 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
                         raise
                     if isinstance(first, SpoolError) and not first.reading:
                         raise  # the working copy, not the ZIP: reopening mends nothing
+                    if reopened_in_vain >= REOPEN_GIVE_UP:
+                        raise  # the drive is not coming back: no more waiting per book
                     # A drive that dropped off for a moment (a USB disk) leaves the
                     # open file dead: every later book failed at once. Opened again.
                     logger.info(f"Reading {info.filename} failed ({first}); opening the ZIP again")
                     if signal.wait(REOPEN_WAIT):
                         raise AbortedException() from first
                     zf.close()
+                    reopened_in_vain += 1
                     zf = zipfile.ZipFile(opener)
                     payload = _read_member(zf, spool, info, index, signal)
+                reopened_in_vain = 0
             except AbortedException:
                 raise
             except Exception as e:
