@@ -88,6 +88,62 @@ class WhatIsAtAPathTests(unittest.TestCase):
         self.assertEqual([f.name for _, f in first.subtitles], ["Episode 1.srt"])
         self.assertEqual([f.name for _, f in tenth.subtitles], ["Episode 10.en.srt"])
 
+    def test_a_film_with_its_extras_and_a_subs_folder_is_the_film(self) -> None:
+        files(
+            self.root / "Inception (2010)",
+            "Inception.2010.1080p.mkv",
+            "Featurettes/Making Of.mkv",
+            "Sample/sample-clip.mkv",
+        )
+        (self.root / "Inception (2010)" / "Subs").mkdir()
+        (self.root / "Inception (2010)" / "Subs" / "2_English.srt").write_text("1\n")
+        (film,) = own_videos.plans(self.root / "Inception (2010)")
+        self.assertEqual((film.kind, film.title), ("movie", "Inception (2010)"))
+        self.assertEqual([e.file.name for e in film.episodes], ["Inception.2010.1080p.mkv"])
+        self.assertEqual([lang for lang, _ in film.episodes[0].subtitles], ["en"])
+
+    def test_a_folder_of_films_nested_deep_is_one_title_per_film(self) -> None:
+        files(
+            self.root / "Movies",
+            "Action/Die Hard (1988)/Die.Hard.1988.mkv",
+            "Action/Heat (1995)/Heat.mkv",
+            "Old/Night (1968)/Disc 1/VIDEO/a.mkv",
+            "Old/Night (1968)/Disc 2/VIDEO/b.mkv",
+        )
+        found = own_videos.plans(self.root / "Movies")
+        self.assertEqual(
+            [(t.kind, t.title, [e.title for e in t.episodes]) for t in found],
+            [
+                ("movie", "Die Hard (1988)", ["Die Hard (1988)"]),
+                ("movie", "Heat (1995)", ["Heat (1995)"]),
+                ("movie", "Night (1968)", ["Part 1", "Part 2"]),  # one film on two discs
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "holds 3 films"):
+            own_videos.plan(self.root / "Movies")
+
+    def test_a_folder_of_shows_is_each_show_and_loose_episodes_are_named_by_their_files(
+        self,
+    ) -> None:
+        files(
+            self.root / "Shows",
+            "Bleach TYBW/Season 1/Bleach.S01E01.mkv",
+            "Bleach TYBW/Season 2/Bleach.S02E01.mkv",
+            "Other Show/Other.Show.S01E01.mkv",
+        )
+        self.assertEqual(
+            [(t.title, len(t.episodes)) for t in own_videos.plans(self.root / "Shows")],
+            [("Bleach TYBW", 2), ("Other Show", 1)],
+        )
+        files(
+            self.root / "Anime",
+            "Bleach.Thousand-Year.Blood.War.S01E01.1080p.x264.BluRay.Hindi.Esubs.MoviesMod.org.mkv",
+            "Bleach.Thousand-Year.Blood.War.S01E02.1080p.x264.BluRay.Hindi.Esubs.MoviesMod.org.mkv",
+        )
+        (show,) = own_videos.plans(self.root / "Anime")
+        self.assertEqual(show.title, "Bleach Thousand-Year Blood War")
+        self.assertEqual([e.title for e in show.episodes], ["Episode 1", "Episode 2"])
+
     def test_what_cannot_be_added_says_why(self) -> None:
         files(self.root, "notes.txt")
         with self.assertRaisesRegex(ValueError, "not a video"):
@@ -182,6 +238,13 @@ class IntoTheLibraryTests(unittest.TestCase):
                 .order_by(Chapter.serial)
             ).all()
         self.assertEqual([r.is_done for r in rows], [True, False])  # listed, to add again later
+
+    def test_a_folder_of_films_is_added_as_each_film(self) -> None:
+        files(self.mine / "Films", "Night (1968)/night.mp4", "Heat (1995)/heat.mp4")
+        stats = own_videos.add(self.mine / "Films")
+        self.assertEqual((stats.novels, stats.chapters, stats.failed), (2, 2, 0))
+        self.assertEqual(self.novel("Heat (1995)").tags, ["Movie"])
+        self.assertEqual(self.novel("Night (1968)").tags, ["Movie"])
 
     def test_what_was_added_goes_in_the_library_zip_as_a_series(self) -> None:
         files(self.mine / "Show", "S01E01.mp4", "S01E02.mp4")

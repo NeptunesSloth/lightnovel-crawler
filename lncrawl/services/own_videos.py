@@ -47,8 +47,54 @@ VIDEO_SUFFIXES = PLAYS_AS_IS + (".mkv", ".webm", ".avi", ".mov", ".ts", ".wmv", 
 SUBTITLE_SUFFIXES = (".vtt", ".srt")
 COVER_NAMES = ("poster", "cover", "folder", "fanart")
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
-# folders of a show looked into for its episodes: the show's own, and its seasons'
-DEPTH = 2
+# how deep a chosen folder is looked into: "Movies/Action/Heat (1995)/Disc 1/VIDEO"
+DEPTH = 6
+# folders of a film's bonus material, not the film; a show's "Specials" are its season 0
+EXTRAS_FOLDERS = {
+    "extras",
+    "featurettes",
+    "featurette",
+    "behind the scenes",
+    "deleted scenes",
+    "interviews",
+    "scenes",
+    "shorts",
+    "trailers",
+    "trailer",
+    "sample",
+    "samples",
+    "bonus",
+    "other",
+    "others",
+}
+# folders that say nothing of what is in them: a film is named by the folder above
+PLAIN_FOLDERS = re.compile(
+    r"^(video_ts|video|bdmv|stream|movie|(cd|dis[ck]|part)[ ._-]*\d+)$", re.I
+)
+SUBTITLE_FOLDERS = ("subs", "subtitles", "subtitle")
+# subtitle files named for their language ("2_English.srt"), as releases put them in "Subs"
+LANGUAGE_NAMES = {
+    "english": "en",
+    "spanish": "es",
+    "french": "fr",
+    "german": "de",
+    "italian": "it",
+    "portuguese": "pt",
+    "brazilian": "pt",
+    "japanese": "ja",
+    "chinese": "zh",
+    "korean": "ko",
+    "russian": "ru",
+    "arabic": "ar",
+    "hindi": "hi",
+    "dutch": "nl",
+    "polish": "pl",
+    "turkish": "tr",
+    "swedish": "sv",
+    "indonesian": "id",
+    "vietnamese": "vi",
+    "thai": "th",
+}
 
 Kind = Literal["movie", "tv"]
 
@@ -97,8 +143,10 @@ def _natural(name: str) -> List[object]:
     return [int(part) if part.isdigit() else part.casefold() for part in _RE_NUMBER.split(name)]
 
 
-def clean_title(name: str) -> str:
-    """A title from a file or folder name: "The.Big.Sleep.1946.1080p.BluRay" -> "The Big Sleep 1946"."""
+def clean_title(name: str, keep: bool = True) -> str:
+    """A title from a file or folder name: "The.Big.Sleep.1946.1080p.BluRay" -> "The Big Sleep 1946".
+
+    ``keep``: a name that is all release tags is given back as it is; else as ""."""
     text = re.sub(r"[._]+", " ", name)
     text = re.sub(
         r"[\[\(][^\]\)]*[\]\)]",
@@ -106,10 +154,11 @@ def clean_title(name: str) -> str:
         text,
     )
     text = _RE_JUNK.sub("", text)
-    return " ".join(text.split()).strip(" -") or name
+    return " ".join(text.split()).strip(" -") or (name if keep else "")
 
 
 def _videos_in(folder: Path, depth: int = DEPTH) -> List[Path]:
+    """Every video under ``folder``, in natural order, but a film's bonus material."""
     found: List[Path] = []
     try:
         entries = sorted(os.scandir(folder), key=lambda entry: _natural(entry.name))
@@ -122,12 +171,12 @@ def _videos_in(folder: Path, depth: int = DEPTH) -> List[Path]:
             # a sample or a trailer beside a film is not an episode of it
             if not re.search(r"\b(sample|trailer)\b", entry.name, re.I):
                 found.append(Path(entry.path))
-        elif entry.is_dir() and depth > 1:
+        elif entry.is_dir() and depth > 1 and entry.name.lower() not in EXTRAS_FOLDERS:
             found.extend(_videos_in(Path(entry.path), depth - 1))
     return found
 
 
-def _subtitles_of(video: Path) -> List[Tuple[str, Path]]:
+def _subtitles_of(video: Path, alone: bool = True) -> List[Tuple[str, Path]]:
     """The subtitle files beside a video that are named for it: (language, file)."""
     found: List[Tuple[str, Path]] = []
     try:
@@ -145,6 +194,40 @@ def _subtitles_of(video: Path) -> List[Tuple[str, Path]]:
             continue
         seen.add(language)
         found.append((language, video.parent / name))
+    for language, file in _subs_folder(video, alone):
+        if language not in seen:
+            seen.add(language)
+            found.append((language, file))
+    return found
+
+
+def _subs_folder(video: Path, alone: bool) -> List[Tuple[str, Path]]:
+    """Subtitles in a "Subs" folder beside a video, named for their language ("2_English.srt").
+
+    "Subs/<the video's name>/" is the video's own. "Subs/" itself is only when the
+    video is the one video in its folder: beside several, it is not known whose.
+    """
+    found: List[Tuple[str, Path]] = []
+    try:
+        named = [
+            p for p in video.parent.iterdir() if p.is_dir() and p.name.lower() in SUBTITLE_FOLDERS
+        ]
+    except OSError:
+        named = []
+    for subs in named:
+        for folder in (subs / video.stem, subs):
+            if folder == subs and not alone:
+                continue
+            try:
+                files = sorted(p for p in folder.iterdir() if p.suffix.lower() in SUBTITLE_SUFFIXES)
+            except OSError:
+                continue
+            for file in files:
+                words = re.findall(r"[a-z]+", file.stem.lower())
+                language = next((LANGUAGE_NAMES[w] for w in words if w in LANGUAGE_NAMES), "und")
+                found.append((language, file))
+            if found:
+                return found
     return found
 
 
@@ -181,44 +264,158 @@ def _placed(file: Path, root: Path) -> Tuple[Optional[int], Optional[int], str]:
             season = int(folder.group(1))
         elif file.parent.name.lower() in ("specials", "extras"):
             season = 0
-    return season, number, clean_title(rest).strip(" -:") if rest.strip(" ._-") else ""
+    # what follows "S01E02": an episode's own name, or only release tags ("1080p.x264")
+    return season, number, clean_title(rest, keep=False).strip(" -:")
 
 
-def plan(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) -> OwnTitle:
-    """What is at ``path``, as it would be added. ValueError says why it cannot be."""
+def _is_episode(file: Path, root: Path) -> bool:
+    """Whether a video's name or folder says it is an episode of a show."""
+    if _RE_SXXEYY.search(file.stem) or _RE_NXNN.search(file.stem) or _RE_EPISODE.search(file.stem):
+        return True
+    return any(
+        _RE_SEASON_FOLDER.fullmatch(folder.name.strip()) or folder.name.lower() == "specials"
+        for folder in file.parents
+        if folder != root and root in folder.parents
+    )
+
+
+def _film_folder(file: Path, root: Path) -> Path:
+    """The folder a film is named by: its own, past "Disc 1", "VIDEO_TS" and the like."""
+    folder = file.parent
+    while folder != root and PLAIN_FOLDERS.match(folder.name.strip()) and root in folder.parents:
+        folder = folder.parent
+    return folder
+
+
+def _show_folder(file: Path, root: Path) -> Path:
+    """The folder a show is in: past its season folders, "Specials" and the like."""
+    folder = file.parent
+    while (
+        folder != root
+        and root in folder.parents
+        and (
+            _RE_SEASON_FOLDER.fullmatch(folder.name.strip())
+            or folder.name.lower() in ("specials", *SUBTITLE_FOLDERS)
+            or PLAIN_FOLDERS.match(folder.name.strip())
+        )
+    ):
+        folder = folder.parent
+    return folder
+
+
+def _named_in_files(files: List[Path]) -> Optional[str]:
+    """A show's name as its episode files all give it ("Bleach.TYBW.S01E01" -> "Bleach TYBW")."""
+    names = set()
+    for file in files:
+        match = _RE_SXXEYY.search(file.stem) or _RE_NXNN.search(file.stem)
+        if not match:
+            return None
+        names.add(clean_title(file.stem[: match.start()]).strip(" -._").casefold())
+    if len(names) != 1:
+        return None
+    first = files[0].stem
+    match = _RE_SXXEYY.search(first) or _RE_NXNN.search(first)
+    named = clean_title(first[: match.start()]).strip(" -._") if match else ""
+    return named or None
+
+
+_RE_PART = re.compile(r"\b(cd|dis[ck]|part|pt)[ ._-]*(\d{1,2})\b", re.I)
+
+
+def _part_number(file: Path, root: Path) -> Optional[int]:
+    """Which part of a film a video is: "CD2", "Disc 2", "Part 2", in its name or folder."""
+    for name in (file.stem, *(f.name for f in file.parents if f != root and root in f.parents)):
+        match = _RE_PART.search(name)
+        if match:
+            return int(match.group(2))
+    return None
+
+
+def plans(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) -> List[OwnTitle]:
+    """What is at ``path``, as it would be added: a film, a show, or a folder of them.
+
+    A video whose name or folder says it is an episode (S01E02, 1x02, "Season 2")
+    is one of a show, and each folder of episodes (past its season folders) is a
+    show of its own. The other videos are films, one per folder, named by it; a
+    film on two discs is one film in parts. Several videos loose in one folder,
+    with nothing to say what they are, are a show of them. ``title`` is used only
+    when there is one title. ValueError says why it cannot be added.
+    """
     if path.is_file():
         if not path.name.lower().endswith(VIDEO_SUFFIXES):
             raise ValueError(f"{path.name} is not a video this app can add")
-        files = [path]
-        root = path.parent
-        named = clean_title(path.stem)
-        cover = None
-    elif path.is_dir():
-        files = _videos_in(path)
-        if not files:
-            raise ValueError(f"No videos were found in {path} or the folders in it")
-        root = path
-        named = clean_title(path.name)
-        cover = _cover_of(path)
-    else:
+        named = title or clean_title(path.stem)
+        film = OwnEpisode(path, 1, 1, named, _subtitles_of(path))
+        return [OwnTitle("movie", named, [film], None)]
+    if not path.is_dir():
         raise ValueError(f"{path} cannot be found")
+    files = _videos_in(path)
+    if not files:
+        raise ValueError(f"No videos were found in {path} or the folders in it")
 
-    found: Kind = kind or ("movie" if len(files) == 1 else "tv")
-    if found == "movie":
-        if len(files) > 1:
-            # a film in parts, or a folder of films: the biggest is the film
-            files = [max(files, key=lambda file: file.stat().st_size)]
-        episode = OwnEpisode(files[0], 1, 1, title or named, _subtitles_of(files[0]))
-        return OwnTitle("movie", title or named, [episode], cover)
+    loose = len({file.parent for file in files}) == 1 and files[0].parent == path
+    if kind == "tv" or (kind is None and loose and len(files) > 1):
+        episodes, films = files, []
+    elif kind == "movie":
+        episodes, films = [], files
+    else:
+        episodes = [file for file in files if _is_episode(file, path)]
+        films = [file for file in files if file not in episodes]
 
+    found: List[OwnTitle] = []
+    shows: Dict[Path, List[Path]] = {}
+    for file in episodes:
+        shows.setdefault(path if kind == "tv" else _show_folder(file, path), []).append(file)
+    for folder, videos in shows.items():
+        named = _named_in_files(videos) if folder == path else None
+        found.append(_show(folder, videos, named or clean_title(folder.name)))
+
+    groups: Dict[Path, List[Path]] = {}
+    for file in films:
+        groups.setdefault(_film_folder(file, path), []).append(file)
+    for folder, videos in groups.items():
+        named = clean_title(folder.name)
+        parts = sorted(
+            (v for v in videos if _part_number(v, path) is not None),
+            key=lambda v: _part_number(v, path) or 0,
+        )
+        if len(parts) < 2:
+            # one film, maybe with a stray clip beside it: the biggest is the film
+            parts = [max(videos, key=lambda file: file.stat().st_size)]
+        alone = len(videos) == 1
+        pieces = [
+            OwnEpisode(v, 1, n, named if len(parts) == 1 else f"Part {n}", _subtitles_of(v, alone))
+            for n, v in enumerate(parts, start=1)
+        ]
+        found.append(OwnTitle("movie", named, pieces, _cover_of(folder) or _cover_of(path)))
+    if len(found) == 1 and title:
+        found[0].title = title
+        if found[0].kind == "movie" and len(found[0].episodes) == 1:
+            found[0].episodes[0].title = title
+    return found
+
+
+def plan(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) -> OwnTitle:
+    """The one title at ``path`` (see `plans`)."""
+    found = plans(path, title, kind)
+    if len(found) > 1:
+        raise ValueError(f"{path} holds {len(found)} films, not one")
+    return found[0]
+
+
+def _show(root: Path, files: List[Path], named: str) -> OwnTitle:
     episodes: List[OwnEpisode] = []
     counted: Dict[int, int] = {}
+    in_folder: Dict[Path, int] = {}
+    for file in files:
+        in_folder[file.parent] = in_folder.get(file.parent, 0) + 1
     for file in files:
         season, number, rest = _placed(file, root)
         season = 1 if season is None else season
         counted[season] = counted.get(season, 0) + 1
         number = number if number is not None else counted[season]
-        episodes.append(OwnEpisode(file, season, number, rest, _subtitles_of(file)))
+        subtitles = _subtitles_of(file, in_folder[file.parent] == 1)
+        episodes.append(OwnEpisode(file, season, number, rest, subtitles))
     # the season is said where there are several: two called "Episode 1" told nothing apart
     several = len({episode.season for episode in episodes if episode.season}) > 1
     for episode in episodes:
@@ -230,7 +427,7 @@ def plan(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) -
             name = f"Episode {episode.number}"
         episode.title = name + (f": {episode.title}" if episode.title else "")
     episodes.sort(key=lambda e: (e.season == 0, e.season, e.number, _natural(e.file.name)))
-    return OwnTitle("tv", title or named, episodes, cover)
+    return OwnTitle("tv", named, episodes, _cover_of(root))
 
 
 # --------------------------------------------------------------------------- #
@@ -369,12 +566,12 @@ def add(
     signal: Optional[Event] = None,
     on_progress: Optional[ProgressFn] = None,
 ) -> ImportStats:
-    """Add the film or show at ``path`` to the library; added again, it is brought up to date."""
+    """Add the film, show or films at ``path`` to the library; added again, brought up to date."""
     signal = signal or Event()
-    found = plan(path, title, kind)
+    titles = plans(path, title, kind)
     stats = ImportStats()
-    stats.books = len(found.episodes)
-    stats.size = found.size
+    stats.books = sum(len(found.episodes) for found in titles)
+    stats.size = sum(found.size for found in titles)
 
     def report(name: str) -> None:
         if on_progress:
@@ -383,6 +580,17 @@ def add(
             except Exception as error:
                 logger.warning(f"Could not report progress: {error}")
 
+    for found in titles:
+        if signal.is_set():
+            raise AbortedException()
+        _add_title(found, signal, stats, report)
+    return stats
+
+
+def _add_title(
+    found: OwnTitle, signal: Event, stats: ImportStats, report: Callable[[str], None]
+) -> None:
+    """Add one film or show to the library, counting it in ``stats``."""
     slug = safe_filename(found.title).strip().replace(" ", "-").lower() or "video"
     book = ParsedBook(
         title=found.title,
@@ -393,7 +601,7 @@ def add(
         book.volumes = [
             (season, "Specials" if season == 0 else f"Season {season}") for season in found.seasons
         ]
-    novel, created = _upsert_novel(book, path.name)
+    novel, created = _upsert_novel(book, found.title)
     if found.cover is not None:
         try:
             ctx.files.save(novel.cover_file, found.cover.read_bytes())
@@ -471,4 +679,3 @@ def add(
         stats.novels += 1
     else:
         stats.updated += 1
-    return stats
