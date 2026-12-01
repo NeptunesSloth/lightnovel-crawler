@@ -531,6 +531,20 @@ class NovelRepairTests(unittest.TestCase):
                 session.commit()
             self.assertFalse(export_source._only_empty_left([url]))
 
+    def test_a_download_does_not_rest_for_a_title_its_site_lists_nothing_of(self) -> None:
+        from lncrawl.services.scheduler.handlers import export_source
+
+        url = "https://animeheaven.me/anime.php?kd7in"  # a page that names no episode
+        with self.ctx.db.session() as session:
+            session.add(
+                Novel(id="empty", title="Listed, no episodes", url=url, domain="animeheaven.me")
+            )
+            session.commit()
+        with patch.object(export_source, "ctx", self.ctx):
+            self.assertTrue(export_source._only_empty_left([url]))
+            # one never read at all may yet be: that is still waited for
+            self.assertFalse(export_source._only_empty_left([url, "https://animeheaven.me/x"]))
+
     def test_chapters_that_cannot_be_had_can_be_done_without(self) -> None:
         # chapter 3 failed on the site, chapter 2 is empty; chapter 4 was never tried
         with self.ctx.db.session() as session:

@@ -268,7 +268,8 @@ logger = logging.getLogger(__name__)
 
 
 def _only_empty_left(urls: List[str]) -> bool:
-    """Whether all that these novels still lack is chapters their site answered empty.
+    """Whether all that these novels still lack is chapters their site answered empty,
+    or lists none of at all.
 
     False when anything is merely not yet tried, or failed some other way (a
     block, a timeout): those a rest may yet cure.
@@ -279,6 +280,10 @@ def _only_empty_left(urls: List[str]) -> bool:
             if novel is None:
                 return False
             report = ctx.chapters.completeness(novel.id)
+            if not report.total:
+                # read, and its site lists nothing to download (an anime page
+                # that names no episode): no rest will make it list some
+                continue
             if not report.gaps or any(gap.status != "empty" for gap in report.gaps):
                 return False
             # "empty" is also said of a chapter with a file and nothing in it,
