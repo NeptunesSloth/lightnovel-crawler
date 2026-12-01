@@ -306,7 +306,7 @@ def _into_mp4(source: Path, target: Path, signal: Event) -> None:
                 "0:a?",
             ]
             command += [*way, "-sn", "-movflags", "+faststart", str(part)]
-            done = subprocess.run(command, capture_output=True, text=True)
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True)
             if done.returncode == 0 and part.is_file() and part.stat().st_size:
                 os.replace(part, target)
                 return
@@ -329,7 +329,9 @@ def _frame_of(video: Path) -> Optional[bytes]:
         for at in ("120", "10", "0"):
             command = [tool, "-v", "error", "-y", "-ss", at, "-i", str(video), "-frames:v", "1"]
             command += ["-vf", "scale=-2:900,crop=600:900", "-q:v", "3", str(shot)]
-            done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+            done = subprocess.run(
+                command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120
+            )
             if done.returncode == 0 and shot.is_file() and shot.stat().st_size:
                 return shot.read_bytes()
     except (OSError, subprocess.SubprocessError):

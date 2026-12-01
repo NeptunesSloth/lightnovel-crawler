@@ -194,7 +194,9 @@ def save(crawler: Any, video: Dict[str, Any], target: Path, signal: Any = None) 
             )
             command += ["-i", str(sound), "-map", "0:v:0", "-map", "1:a:0"]
         command += ["-c", "copy", "-movflags", "+faststart", str(joined)]
-        done = subprocess.run(command, capture_output=True, text=True, timeout=900)
+        done = subprocess.run(
+            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900
+        )
         if done.returncode != 0 or not joined.is_file():
             reason = (done.stderr or "").strip().splitlines()[-1:] or ["no reason given"]
             raise EmptyChapterError(f"The video's pieces could not be joined: {reason[0][:200]}")
