@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from threading import Lock
 from typing import Any, Callable, Iterable, List, Optional, Tuple, TypeVar, Union
 
 from sqlalchemy.orm import aliased
@@ -25,6 +26,9 @@ from ...utils.db_busy import while_busy
 from ...utils.time_utils import current_timestamp
 from ...utils.wakeup import ring_for
 from .utils import select_ancestors, select_descendants
+
+# an import is looked for and made under this, so the same file is never imported twice at once
+_IMPORT_ASKED = Lock()
 
 T = TypeVar("T")
 
@@ -986,7 +990,19 @@ class JobService:
         # The same ZIP imported twice at once: both wrote the same novels'
         # files, Windows refused each one the other had open ("Access is
         # denied") and the database was locked between them. The one already
-        # under way is the import asked for.
+        # under way is the import asked for. Two asked for at once (a double
+        # click) both looked before either was made: one at a time.
+        with _IMPORT_ASKED:
+            return self._import_once(user, data, archive_file, parent_id, depends_on)
+
+    def _import_once(
+        self,
+        user: User,
+        data: dict,
+        archive_file: str,
+        parent_id: Optional[str],
+        depends_on: Optional[str],
+    ) -> Job:
         with ctx.db.session() as sess:
             running = sess.exec(
                 sq.select(Job)

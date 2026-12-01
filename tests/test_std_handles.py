@@ -54,5 +54,26 @@ class DeadStdHandlesTests(unittest.TestCase):
         kernel32.SetStdHandle.assert_not_called()
 
 
+class ChildWindowsTests(unittest.TestCase):
+    """With no console, the programs the app starts must not each open a window."""
+
+    def test_a_console_program_is_started_without_a_window(self) -> None:
+        started = []
+
+        def create(*args, **kwargs):
+            started.append(args[5])
+
+        winapi = SimpleNamespace(CreateProcess=create)
+        with patch.dict(sys.modules, {"_winapi": winapi}):
+            app_logger.hide_child_windows()
+            app_logger.hide_child_windows()  # once is enough: not wrapped twice
+            winapi.CreateProcess(
+                "ffmpeg.exe", "ffmpeg -version", None, None, True, 0, None, None, None
+            )
+            # one that asks for a console of its own keeps it
+            winapi.CreateProcess("x", "x", None, None, True, 0x10, None, None, None)
+        self.assertEqual(started, [0x08000000, 0x10])
+
+
 if __name__ == "__main__":
     unittest.main()

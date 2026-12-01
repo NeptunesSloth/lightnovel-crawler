@@ -54,9 +54,11 @@ def main():
             # logging fallback or a tqdm bar would raise
             # "OSError: [WinError 6] The handle is invalid" and take the app
             # down before the window ever appears.
-            from .services.logger import repair_std_streams
+            from .services.logger import hide_child_windows, repair_std_streams
 
             repair_std_streams()
+            # and with no console, each program started would open a window of its own
+            hide_child_windows()
 
         from .server.webview import start
 

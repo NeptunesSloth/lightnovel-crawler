@@ -981,10 +981,17 @@ def _upsert_novel(book: ParsedBook, member: str) -> Tuple[Novel, bool]:
         novel = ctx.novels.find_by_url(url)
     created = novel is None
     if novel is None:
-        with ctx.db.session() as sess:
-            novel = Novel(url=url, title=book.title or member, domain=extract_host(url))
-            sess.add(novel)
-            sess.commit()
+        try:
+            with ctx.db.session() as sess:
+                novel = Novel(url=url, title=book.title or member, domain=extract_host(url))
+                sess.add(novel)
+                sess.commit()
+        except IntegrityError:
+            # made in the meantime by another import of the same title: that is this one
+            novel = ctx.novels.find_by_url(url)
+            if novel is None:
+                raise
+            created = False
 
     novel.title = book.title or novel.title or member
     novel.domain = extract_host(url) or IMPORTED_HOST
