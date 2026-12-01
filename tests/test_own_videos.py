@@ -144,6 +144,13 @@ class WhatIsAtAPathTests(unittest.TestCase):
         self.assertEqual(show.title, "Bleach Thousand-Year Blood War")
         self.assertEqual([e.title for e in show.episodes], ["Episode 1", "Episode 2"])
 
+    def test_a_film_loose_beside_folders_of_films_is_named_by_its_file(self) -> None:
+        files(self.root / "Movies", "Loose.Film.2001.1080p.mkv", "Heat (1995)/heat.mkv")
+        self.assertEqual(
+            sorted(t.title for t in own_videos.plans(self.root / "Movies")),
+            ["Heat (1995)", "Loose Film 2001"],
+        )
+
     def test_what_cannot_be_added_says_why(self) -> None:
         files(self.root, "notes.txt")
         with self.assertRaisesRegex(ValueError, "not a video"):
@@ -245,6 +252,57 @@ class IntoTheLibraryTests(unittest.TestCase):
         self.assertEqual((stats.novels, stats.chapters, stats.failed), (2, 2, 0))
         self.assertEqual(self.novel("Heat (1995)").tags, ["Movie"])
         self.assertEqual(self.novel("Night (1968)").tags, ["Movie"])
+
+    def test_the_same_folder_asked_for_twice_at_once_is_one_import(self) -> None:
+        import threading
+        import time
+
+        from lncrawl.services.jobs import service as jobs_service
+
+        files(self.mine / "Films", "Night (1968)/night.mp4")
+        made = jobs_service.JobService._create
+
+        def slow(service, *args, **kwargs):
+            time.sleep(0.3)  # long enough for the other click to look before this is made
+            return made(service, *args, **kwargs)
+
+        jobs = []
+        with (
+            patch.object(jobs_service.JobService, "_create", slow),
+            patch.object(jobs_service, "ctx", self.ctx),
+        ):
+            asked = [
+                threading.Thread(
+                    target=lambda: jobs.append(
+                        self.ctx.jobs.import_archive(
+                            SimpleNamespace(id="user", role=None),
+                            archive_file=str(self.mine / "Films"),
+                            archive_name="Films",
+                            keep_archive=True,
+                        )
+                    )
+                )
+                for _ in range(2)
+            ]
+            for thread in asked:
+                thread.start()
+            for thread in asked:
+                thread.join()
+        self.assertEqual(len({job.id for job in jobs}), 1)
+
+    def test_a_film_made_meanwhile_by_another_import_is_that_film_not_a_crash(self) -> None:
+        files(self.mine, "Night.mp4")
+        own_videos.add(self.mine / "Night.mp4")
+        found = self.ctx.novels.find_by_url
+        calls = []
+
+        def not_yet(url):  # the other import made it just after this one looked
+            calls.append(url)
+            return None if len(calls) == 1 else found(url)
+
+        with patch.object(self.ctx.novels, "find_by_url", not_yet):
+            stats = own_videos.add(self.mine / "Night.mp4")
+        self.assertEqual((stats.novels, stats.updated, stats.failed), (0, 1, 0))
 
     def test_what_was_added_goes_in_the_library_zip_as_a_series(self) -> None:
         files(self.mine / "Show", "S01E01.mp4", "S01E02.mp4")

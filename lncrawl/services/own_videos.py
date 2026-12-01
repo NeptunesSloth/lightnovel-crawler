@@ -373,8 +373,13 @@ def plans(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) 
     groups: Dict[Path, List[Path]] = {}
     for file in films:
         groups.setdefault(_film_folder(file, path), []).append(file)
+    loose = groups.pop(path, []) if len(groups) > 1 or shows else []
+    # a film loose in the chosen folder, beside folders of others: named by its file,
+    # not by the folder ("Movies") that holds them all
+    for file in loose:
+        groups[file] = [file]
     for folder, videos in groups.items():
-        named = clean_title(folder.name)
+        named = clean_title(folder.stem if folder.is_file() else folder.name)
         parts = sorted(
             (v for v in videos if _part_number(v, path) is not None),
             key=lambda v: _part_number(v, path) or 0,
@@ -387,7 +392,8 @@ def plans(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) 
             OwnEpisode(v, 1, n, named if len(parts) == 1 else f"Part {n}", _subtitles_of(v, alone))
             for n, v in enumerate(parts, start=1)
         ]
-        found.append(OwnTitle("movie", named, pieces, _cover_of(folder) or _cover_of(path)))
+        cover = None if folder.is_file() else _cover_of(folder)
+        found.append(OwnTitle("movie", named, pieces, cover or _cover_of(path)))
     if len(found) == 1 and title:
         found[0].title = title
         if found[0].kind == "movie" and len(found[0].episodes) == 1:
