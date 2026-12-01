@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 HEIGHT = 720  # the picture wanted: the tallest offered that is no taller
 # what a page was found to hold is kept this long: a download asks several times
 PROBE_KEEP = 600.0
+# a refusal (rate-limited, blocked) is kept only this long: the site may answer next time
+REFUSED_KEEP = 30.0
 _probed: Dict[str, Tuple[float, Optional[Dict[str, Any]], str]] = {}
 _lock = Lock()
 
@@ -62,7 +64,7 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
     now = time.monotonic()
     with _lock:
         kept = _probed.get(url)
-        if kept is not None and now - kept[0] < PROBE_KEEP:
+        if kept is not None and now - kept[0] < (REFUSED_KEEP if kept[2] else PROBE_KEEP):
             return kept[1]
     found: Optional[Dict[str, Any]] = None
     reason = ""
@@ -72,7 +74,12 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
         try:
             flat: Any = _options(extract_flat="in_playlist", skip_download=True)
             with yt_dlp.YoutubeDL(flat) as ydl:
-                info: Any = ydl.extract_info(url, download=False)
+                # unresolved first: another site's player embedded in this page
+                # (a novel's trailer) is not the page's own video
+                shallow: Any = ydl.extract_info(url, download=False, process=False)
+                info: Any = (
+                    None if _embeds_only(shallow, url) else ydl.extract_info(url, download=False)
+                )
         except Exception as error:
             logger.info(f"No video was found at {url}: {str(error)[:200]}")
             info = None
@@ -110,6 +117,28 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
         for old in [key for key, kept_at in _probed.items() if now - kept_at[0] > PROBE_KEEP]:
             _probed.pop(old, None)
     return found
+
+
+def _embeds_only(info: Any, url: str) -> bool:
+    """Whether all a page plays is other sites' players embedded in it."""
+    from urllib.parse import urlsplit
+
+    if not isinstance(info, dict):
+        return False
+    home = urlsplit(url).hostname or ""
+    refs = [info] if info.get("_type") in ("url", "url_transparent") else []
+    if info.get("_type") == "playlist":
+        entries = list(info.get("entries") or [])
+        refs = [
+            e
+            for e in entries
+            if isinstance(e, dict) and e.get("_type") in ("url", "url_transparent")
+        ]
+        if len(refs) != len(entries):
+            return False  # some of it is the page's own
+    if not refs:
+        return False
+    return all((urlsplit(str(ref.get("url") or "")).hostname or "") != home for ref in refs)
 
 
 def why_not(url: str) -> str:
