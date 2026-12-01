@@ -3527,6 +3527,13 @@ _READER_HTML = """<!DOCTYPE html>
       els["chap-jump"].max = total;
       // a film is one video: "Watch the film" is all there is to it, no list of one
       els["chap-list"].classList.toggle("hidden", isMovie(current.novel) && total <= 1);
+      // never watched: nothing to resume, so the button starts the first one there is.
+      // A film never played had no way in at all: its list of one is hidden.
+      var first = items.filter(function (ch) { return ch.is_available; })[0];
+      if (!posOf(current.novel.id) && isVideo(current.novel) && first && current.offset === items.length) {
+        els["continue-btn"].classList.remove("hidden");
+        els["continue-btn"].onclick = function () { openChapter(first.id); };
+      }
       els["chap-jump-here"].classList.toggle("hidden", !(here && here.serial));
       els["chap-jump-start"].classList.toggle("hidden", !current.listFrom);
       // offer cross-source healing only when there are gaps to fill
