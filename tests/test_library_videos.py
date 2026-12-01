@@ -261,6 +261,14 @@ class SeriesOfTheLibraryTests(unittest.TestCase):
         again = self.import_zip(series)  # the same ZIP again: the same series, not a second
         self.assertEqual((again.novels, again.updated, again.chapters), (0, 1, 0))
 
+    def test_a_region_coded_subtitle_goes_with_its_episode(self) -> None:
+        # as yt-dlp names an English (US) track the page grabber fetched
+        self.ctx.files.resolve("novels/novel/videos/000001.en-US.vtt").write_text(
+            "WEBVTT\n", encoding="utf-8"
+        )
+        (series,) = library_videos.collect_series()
+        self.assertIn("000001.en-US.vtt", [file.name for file in series.files])
+
     def test_only_an_episodes_own_files_are_taken_from_a_series_folder(self) -> None:
         series = series_in(self.root / "elsewhere" / "Frieren", episodes=1)
         stray = self.root / "elsewhere" / "run-me.mp4.exe"

@@ -14,5 +14,6 @@ VIDEO_DIR = "videos"
 SERIES_FILE = "series.json"
 SERIES_FORMAT = "lncrawl-video-series"
 
-# an episode's video ("000001.mp4") or one of its subtitles ("000001.en.vtt")
-RE_VIDEO_FILE = re.compile(r"^\d{6}(\.[a-z-]{1,8})?\.(mp4|vtt)$")
+# an episode's video ("000001.mp4") or one of its subtitles ("000001.en.vtt"; yt-dlp
+# keeps a site's own code, "000001.en-US.vtt")
+RE_VIDEO_FILE = re.compile(r"^\d{6}(\.[a-z-]{1,8})?\.(mp4|vtt)$", re.I)

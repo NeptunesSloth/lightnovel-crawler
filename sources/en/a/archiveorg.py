@@ -32,6 +32,8 @@ _RE_ITEM = re.compile(r"archive\.org/(?:details|download|embed)/([^/?#]+)", re.I
 _RE_NUMBER = re.compile(r"(\d+)")
 _RE_TAGS = re.compile(r"<[^>]+>")
 ROWS = 40
+# an upload this long is a film or an episode of its own, not a menu or a trailer
+SHOW_PART_SECONDS = 20 * 60
 
 
 def _natural(name: str) -> List[Any]:
@@ -87,15 +89,26 @@ def the_film(files: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [min(near, key=lambda f: (_rank(f), int(f.get("size") or 0)))]
 
 
-def is_show(about: Dict[str, Any]) -> bool:
-    """Whether the Archive files this item as television, not as a film."""
+def is_show(about: Dict[str, Any], files: List[Dict[str, Any]]) -> bool:
+    """Whether this item is television (a show of episodes), not a film.
+
+    Subjects are the uploader's free text: "made for tv" or "film series 1 of 6"
+    describe a film, so a bare "tv" or "series" there does not make a show.
+    """
     collections = about.get("collection") or []
     if isinstance(collections, str):
         collections = [collections]
+    if any(set(re.split(r"[_\-\s]+", str(c).lower())) & {"tv", "television"} for c in collections):
+        return True
     subjects = _text(about.get("subject")).lower()
-    return any("tv" in str(c).lower() or "television" in str(c).lower() for c in collections) or (
-        bool(re.search(r"\b(tv|television|episodes?|series)\b", subjects))
-    )
+    if re.search(
+        r"\b(tv|television) (series|shows?)\b|\bepisodes?\b|\b(complete|mini)[- ]?series\b",
+        subjects,
+    ):
+        return True
+    # several feature-length uploads of their own (a set of a series' films) are its episodes
+    long_ones = [f for f in videos_of(files) if _length(f) >= SHOW_PART_SECONDS]
+    return len(long_ones) >= 3
 
 
 def _text(value: Any) -> str:
@@ -164,7 +177,7 @@ class InternetArchiveCrawler(LegacyCrawler):
         data = self.get_json(f"{HOME}/metadata/{quote(identifier)}")
         about = data.get("metadata") or {}
         files = data.get("files") or []
-        show = is_show(about)
+        show = is_show(about, files)
         videos = videos_of(files) if show else the_film(files)
         if not videos:
             raise ValueError("This Internet Archive item has no video to download")

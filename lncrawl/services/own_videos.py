@@ -136,7 +136,7 @@ def _subtitles_of(video: Path) -> List[Tuple[str, Path]]:
         return found
     seen = set()
     for name in names:
-        if not name.lower().endswith(SUBTITLE_SUFFIXES) or not name.startswith(video.stem):
+        if not name.lower().endswith(SUBTITLE_SUFFIXES) or not name.startswith(f"{video.stem}."):
             continue
         middle = name[len(video.stem) : name.rfind(".")]  # "", ".en", ".eng.forced"
         match = _RE_LANGUAGE.search(middle.split(".forced")[0])
