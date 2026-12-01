@@ -74,6 +74,38 @@ def repair_std_streams() -> None:
         if devnull is None:
             devnull = open(os.devnull, "w")
         setattr(sys, name, devnull)
+    if sys.platform == "win32":
+        _repair_std_handles()
+
+
+# the null device behind the process' standard handles, kept open for its lifetime
+_null_handles: list = []
+
+
+def _repair_std_handles() -> None:
+    """Give the process standard handles that work, where FreeConsole left dead ones.
+
+    A program started without its own stdin/stdout/stderr inherits the
+    process' standard handles, and Windows refuses to pass on one that is gone
+    ("[WinError 6] The handle is invalid"). imageio-ffmpeg checks the ffmpeg
+    that comes with the app by running it that way: the check failed, and an
+    MKV could not be put into an MP4 because "ffmpeg is not installed". yt-dlp
+    finds ffmpeg the same way. Each dead handle is pointed at the null device.
+    """
+    import ctypes
+    import msvcrt
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    for fd, std_id, mode in ((0, -10, "rb"), (1, -11, "wb"), (2, -12, "wb")):
+        try:
+            os.fstat(fd)
+            continue  # this one works
+        except OSError:
+            pass
+        null = open(os.devnull, mode)
+        _null_handles.append(null)
+        handle = msvcrt.get_osfhandle(null.fileno())  # type: ignore  # Windows only
+        kernel32.SetStdHandle(std_id, handle)
 
 
 def log_to_file(path: Path, level: int = logging.INFO) -> Optional[Path]:
