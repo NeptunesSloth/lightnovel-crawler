@@ -78,6 +78,42 @@ def repair_std_streams() -> None:
         _repair_std_handles()
 
 
+# Windows process creation flags: no window for a console program; ones that ask for
+# a console of their own, or none at all, are left as they ask
+_CREATE_NO_WINDOW = 0x08000000
+_DETACHED_PROCESS = 0x00000008
+_CREATE_NEW_CONSOLE = 0x00000010
+
+
+def hide_child_windows() -> None:
+    """Start every program the app runs without a console window of its own.
+
+    The desktop app frees its console at launch, so Windows gave each console
+    program it then started (ffmpeg putting an MKV into MP4 or taking a cover
+    frame, yt-dlp, Calibre) a new black window that flashed up and closed: in
+    a consumer's eyes, something suspicious. subprocess and multiprocessing
+    both start programs through ``_winapi.CreateProcess``; from here on it
+    adds CREATE_NO_WINDOW. Windows only, and only once.
+    """
+    import importlib
+
+    winapi: Any = importlib.import_module("_winapi")  # Windows only
+    create = winapi.CreateProcess
+    if getattr(create, "windowless", False):
+        return
+
+    def windowless(*args: Any, **kwargs: Any) -> Any:
+        # the creation flags are the sixth argument
+        if len(args) > 5 and isinstance(args[5], int):
+            flags = args[5]
+            if not flags & (_DETACHED_PROCESS | _CREATE_NEW_CONSOLE):
+                args = (*args[:5], flags | _CREATE_NO_WINDOW, *args[6:])
+        return create(*args, **kwargs)
+
+    windowless.windowless = True  # type: ignore[attr-defined]
+    winapi.CreateProcess = windowless
+
+
 # the null device behind the process' standard handles, kept open for its lifetime
 _null_handles: list = []
 

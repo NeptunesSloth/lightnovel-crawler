@@ -319,6 +319,7 @@ def _named_in_files(files: List[Path]) -> Optional[str]:
     return named or None
 
 
+_RE_YEAR = re.compile(r"(?<!\d)(19[0-9]{2}|20[0-9]{2})(?!\d)")
 _RE_PART = re.compile(r"\b(cd|dis[ck]|part|pt)[ ._-]*(\d{1,2})\b", re.I)
 
 
@@ -354,7 +355,9 @@ def plans(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) 
         raise ValueError(f"No videos were found in {path} or the folders in it")
 
     loose = len({file.parent for file in files}) == 1 and files[0].parent == path
-    if kind == "tv" or (kind is None and loose and len(files) > 1):
+    # loose files named with their year ("Fight.Club.1999…") are films, not episodes
+    dated = sum(1 for file in files if _RE_YEAR.search(file.stem)) * 2 >= len(files)
+    if kind == "tv" or (kind is None and loose and len(files) > 1 and not dated):
         episodes, films = files, []
     elif kind == "movie":
         episodes, films = [], files
@@ -385,8 +388,17 @@ def plans(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) 
             key=lambda v: _part_number(v, path) or 0,
         )
         if len(parts) < 2:
-            # one film, maybe with a stray clip beside it: the biggest is the film
-            parts = [max(videos, key=lambda file: file.stat().st_size)]
+            # clips beside a film (a sample, a trailer) are a fraction of its size
+            biggest = max(file.stat().st_size for file in videos)
+            full = [v for v in videos if v.stat().st_size * 4 >= biggest]
+            if len(full) > 1:
+                # a folder of films ("Star wars"): each is a film of its own, named by its file
+                for video in full:
+                    named_by_file = clean_title(video.stem)
+                    episode = OwnEpisode(video, 1, 1, named_by_file, _subtitles_of(video, False))
+                    found.append(OwnTitle("movie", named_by_file, [episode], None))
+                continue
+            parts = full
         alone = len(videos) == 1
         pieces = [
             OwnEpisode(v, 1, n, named if len(parts) == 1 else f"Part {n}", _subtitles_of(v, alone))

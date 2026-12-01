@@ -151,6 +151,27 @@ class WhatIsAtAPathTests(unittest.TestCase):
             ["Heat (1995)", "Loose Film 2001"],
         )
 
+    def test_a_folder_of_a_series_films_is_each_film_not_one_or_a_show(self) -> None:
+        films = (
+            "Star.Wars.Episode.IV.A.New.Hope.1977.1080p.10Bit.Remasterd.BRRip.mkv",
+            "Star.Wars.Episode.V.The.Empire.Strikes.Back.1980.1080p.10Bit.Remasterd.mkv",
+            "Star Wars - Episode Vii - The Force Awakens 2015 1080p BluRay Hindi ESubs - MoviesMod.mkv",
+        )
+        files(self.root / "Movies" / "Star wars", *films)
+        files(self.root / "Movies", "Fight.Club.1999.1080p.Hindi-English.MoviesFlixPro.in.mkv")
+        expected = [
+            "Fight Club 1999",
+            "Star Wars - Episode Vii - The Force Awakens 2015",
+            "Star Wars Episode IV A New Hope 1977",
+            "Star Wars Episode V The Empire Strikes Back 1980",
+        ]
+        found = own_videos.plans(self.root / "Movies")
+        self.assertEqual(sorted(t.title for t in found), expected)
+        self.assertEqual({t.kind for t in found}, {"movie"})
+        # the folder chosen itself: loose files named with their year are films too
+        found = own_videos.plans(self.root / "Movies" / "Star wars")
+        self.assertEqual(sorted(t.title for t in found), expected[1:])
+
     def test_what_cannot_be_added_says_why(self) -> None:
         files(self.root, "notes.txt")
         with self.assertRaisesRegex(ValueError, "not a video"):
