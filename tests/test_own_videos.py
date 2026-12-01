@@ -77,6 +77,17 @@ class WhatIsAtAPathTests(unittest.TestCase):
         )
         self.assertEqual([e.number for e in show.episodes], [1, 2, 3])
 
+    def test_an_episode_never_takes_the_subtitles_of_one_named_like_it(self) -> None:
+        files(self.root / "Show", "Episode 1.mp4", "Episode 10.mp4")
+        (self.root / "Show" / "Episode 10.en.srt").write_text(
+            "1\n00:00:01,000 --> 00:00:02,000\nTen\n"
+        )
+        (self.root / "Show" / "Episode 1.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nOne\n")
+        show = own_videos.plan(self.root / "Show")
+        first, tenth = show.episodes
+        self.assertEqual([f.name for _, f in first.subtitles], ["Episode 1.srt"])
+        self.assertEqual([f.name for _, f in tenth.subtitles], ["Episode 10.en.srt"])
+
     def test_what_cannot_be_added_says_why(self) -> None:
         files(self.root, "notes.txt")
         with self.assertRaisesRegex(ValueError, "not a video"):

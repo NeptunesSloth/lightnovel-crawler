@@ -141,6 +141,39 @@ class InternetArchiveTests(unittest.TestCase):
             [c.url for c in crawler.chapters], ["https://archive.org/download/a-film-dvd/DISC.mp4"]
         )
 
+    def test_a_film_is_a_film_whatever_its_subjects_say_of_tv_or_series(self) -> None:
+        film = {"name": "film.mp4", "format": "h.264", "source": "original", "length": "5300"}
+        for subject in ("film series 1 of 6", "made for tv;sci-fi channel", "tv movie"):
+            crawler = self.crawler(
+                "https://archive.org/details/a-film",
+                {
+                    "metadata": {"title": "A Film", "subject": subject, "collection": ["dvdtray"]},
+                    "files": [film],
+                },
+            )
+            crawler.read_novel_info()
+            self.assertEqual(crawler.novel_tags[0], "Movie", subject)
+
+    def test_an_item_of_a_series_films_or_said_to_be_episodes_is_a_show(self) -> None:
+        films = [
+            {"name": f"part {n}.mp4", "format": "h.264", "source": "original", "length": "3300"}
+            for n in (1, 2, 3)
+        ]
+        crawler = self.crawler(
+            "https://archive.org/details/a-set",
+            {"metadata": {"title": "The Mysteries", "subject": "film series"}, "files": films},
+        )
+        crawler.read_novel_info()
+        self.assertEqual((crawler.novel_tags[0], len(crawler.chapters)), ("TV Show", 3))
+        one = films[:1]
+        for subject in ("tv series", "2 episodes;complete series", "mini-series"):
+            crawler = self.crawler(
+                "https://archive.org/details/a-show",
+                {"metadata": {"subject": subject}, "files": one},
+            )
+            crawler.read_novel_info()
+            self.assertEqual(crawler.novel_tags[0], "TV Show", subject)
+
     def test_an_item_with_no_video_and_a_link_that_is_no_item_say_so(self) -> None:
         with self.assertRaisesRegex(ValueError, "no video"):
             self.crawler(
