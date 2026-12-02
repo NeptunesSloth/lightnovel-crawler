@@ -172,6 +172,41 @@ class WhatIsAtAPathTests(unittest.TestCase):
         found = own_videos.plans(self.root / "Movies" / "Star wars")
         self.assertEqual(sorted(t.title for t in found), expected[1:])
 
+    def test_a_show_in_named_season_folders_or_numbered_between_dashes(self) -> None:
+        files(
+            self.root / "Ben 10 Original Series",
+            "Ben 10 Season 1/Ben 10 - 01 - And Then There Were 10.mkv",
+            "Ben 10 Season 1/Ben 10 - 02 - Washington B.C..mkv",
+            "Ben 10 Season 2/Ben 10 - 01 - Lucky Girl.mkv",
+        )
+        files(
+            self.root / "Coded",
+            "Ben 10 - 101 - And Then There Were 10.mkv",
+            "Ben 10 - 201 - Lucky Girl.mkv",
+        )
+        files(
+            self.root / "Ben 10 Classic",
+            "Ben.10.2005.S01.1080p.WEB-DL/Ben.10.2005.S01E01.1080p.mkv",
+            "Ben.10.2005.S02.1080p.WEB-DL/Ben.10.2005.S02E01.1080p.mkv",
+        )
+        (show,) = own_videos.plans(self.root / "Ben 10 Original Series")
+        self.assertEqual(
+            (show.kind, show.title, [(e.season, e.number, e.title) for e in show.episodes]),
+            (
+                "tv",
+                "Ben 10 Original Series",
+                [
+                    (1, 1, "Season 1 Episode 1: And Then There Were 10"),
+                    (1, 2, "Season 1 Episode 2: Washington B C"),
+                    (2, 1, "Season 2 Episode 1: Lucky Girl"),
+                ],
+            ),
+        )
+        (coded,) = own_videos.plans(self.root / "Coded")  # "101": season 1, episode 1
+        self.assertEqual([(e.season, e.number) for e in coded.episodes], [(1, 1), (2, 1)])
+        (pack,) = own_videos.plans(self.root / "Ben 10 Classic")  # season packs, not the show
+        self.assertEqual((pack.title, pack.seasons), ("Ben 10 Classic", [1, 2]))
+
     def test_what_cannot_be_added_says_why(self) -> None:
         files(self.root, "notes.txt")
         with self.assertRaisesRegex(ValueError, "not a video"):
