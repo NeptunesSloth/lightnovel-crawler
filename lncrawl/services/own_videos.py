@@ -99,6 +99,12 @@ LANGUAGE_NAMES = {
 Kind = Literal["movie", "tv"]
 
 _RE_SEASON_FOLDER = re.compile(r"(?:season|series|staffel|saison|s)[ ._-]*0*(\d{1,3})\b", re.I)
+# a season named anywhere in a folder's name: "Ben 10 Season 1", "Show.2005.S01.1080p"
+_RE_SEASON_IN = re.compile(
+    r"\b(?:season|series|staffel|saison)[ ._-]*0*(\d{1,3})\b|\bS0*(\d{1,2})(?![\dE])\b", re.I
+)
+# an episode numbered between dashes: "Ben 10 - 01 - Title", "Ben 10 - 101 - Title"
+_RE_DASHED = re.compile(r"\s-\s*(\d{1,3})(?:\s*-\s|$)")
 _RE_SXXEYY = re.compile(r"\bS(\d{1,2})[ ._-]*E(\d{1,3})\b", re.I)
 _RE_NXNN = re.compile(r"\b(\d{1,2})x(\d{2,3})\b")
 _RE_EPISODE = re.compile(r"\b(?:episode|ep|e)[ ._-]*(\d{1,3})\b", re.I)
@@ -254,26 +260,40 @@ def _placed(file: Path, root: Path) -> Tuple[Optional[int], Optional[int], str]:
         season, number = int(match.group(1)), int(match.group(2))
         rest = stem[match.end() :]
     else:
-        match = _RE_EPISODE.search(stem)
+        match = _RE_EPISODE.search(stem) or _RE_DASHED.search(stem)
         if match:
             number = int(match.group(1))
             rest = stem[match.end() :]
+            if match.re is _RE_DASHED and number >= 100:
+                season, number = divmod(number, 100)  # "101": season 1, episode 1
     if season is None and file.parent != root:
-        folder = _RE_SEASON_FOLDER.search(file.parent.name)
-        if folder:
-            season = int(folder.group(1))
+        folder = _season_of(file.parent.name)
+        if folder is not None:
+            season = folder
         elif file.parent.name.lower() in ("specials", "extras"):
             season = 0
     # what follows "S01E02": an episode's own name, or only release tags ("1080p.x264")
     return season, number, clean_title(rest, keep=False).strip(" -:")
 
 
+def _season_of(name: str) -> Optional[int]:
+    """The season a folder's name gives: "Season 2", "Ben 10 Season 2", "Show.S02.1080p"."""
+    match = _RE_SEASON_IN.search(name)
+    if match:
+        return int(match.group(1) or match.group(2))
+    match = _RE_SEASON_FOLDER.fullmatch(name.strip())
+    return int(match.group(1)) if match else None
+
+
 def _is_episode(file: Path, root: Path) -> bool:
     """Whether a video's name or folder says it is an episode of a show."""
-    if _RE_SXXEYY.search(file.stem) or _RE_NXNN.search(file.stem) or _RE_EPISODE.search(file.stem):
+    stem = file.stem
+    if _RE_SXXEYY.search(stem) or _RE_NXNN.search(stem) or _RE_EPISODE.search(stem):
+        return True
+    if _RE_DASHED.search(stem) and not _RE_YEAR.search(stem):
         return True
     return any(
-        _RE_SEASON_FOLDER.fullmatch(folder.name.strip()) or folder.name.lower() == "specials"
+        _season_of(folder.name) is not None or folder.name.lower() == "specials"
         for folder in file.parents
         if folder != root and root in folder.parents
     )
@@ -294,7 +314,7 @@ def _show_folder(file: Path, root: Path) -> Path:
         folder != root
         and root in folder.parents
         and (
-            _RE_SEASON_FOLDER.fullmatch(folder.name.strip())
+            _season_of(folder.name) is not None
             or folder.name.lower() in ("specials", *SUBTITLE_FOLDERS)
             or PLAIN_FOLDERS.match(folder.name.strip())
         )
@@ -370,8 +390,13 @@ def plans(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) 
     for file in episodes:
         shows.setdefault(path if kind == "tv" else _show_folder(file, path), []).append(file)
     for folder, videos in shows.items():
-        named = _named_in_files(videos) if folder == path else None
-        found.append(_show(folder, videos, named or clean_title(folder.name)))
+        named = clean_title(folder.name)
+        in_files = _named_in_files(videos) if folder == path else None
+        # the files' name only where the folder's says nothing of the show ("Anime")
+        words = set(re.findall(r"\w+", named.casefold()))
+        if in_files and not words & set(re.findall(r"\w+", in_files.casefold())):
+            named = in_files
+        found.append(_show(folder, videos, named))
 
     groups: Dict[Path, List[Path]] = {}
     for file in films:
