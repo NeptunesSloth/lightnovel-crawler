@@ -42,6 +42,14 @@ class AnyVideoCrawler(LegacyCrawler):
         if found.get("synopsis"):
             self.novel_synopsis = found["synopsis"]
         self.novel_tags = ["Movie"] if len(videos) == 1 else ["TV Show"]
+        if found.get("adult"):
+            self.novel_tags.append("Adult")  # hidden by Hide NSFW, sorted by the ZIP's NSFW choice
+        else:
+            from ..services import posters
+
+            poster = posters.poster_url(self.novel_title, len(videos) > 1)
+            if poster:
+                self.novel_cover = poster
         self.volumes.append(Volume(id=1))
         for index, video in enumerate(videos, start=1):
             title = video["title"] or f"Episode {index}"

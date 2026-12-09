@@ -8,7 +8,7 @@ import test_novel_repair
 from lncrawl.core.any_video_crawler import AnyVideoCrawler
 from lncrawl.enums import JobType
 from lncrawl.exceptions import ServerError
-from lncrawl.services import any_video
+from lncrawl.services import any_video, posters
 
 FILM = {
     "title": "A Film",
@@ -143,6 +143,28 @@ class WhatAPagePlaysTests(unittest.TestCase):
 
 class FromALinkTests(unittest.TestCase):
     """A link no source knows, whose page plays a video, is fetched as a film or a show."""
+
+    def setUp(self) -> None:
+        looked = patch.object(posters, "poster_url", return_value=None)
+        self.poster_url = looked.start()
+        self.addCleanup(looked.stop)
+
+    def test_an_adult_video_is_tagged_adult_and_looked_up_nowhere(self) -> None:
+        crawler = AnyVideoCrawler(origin="https://x.example")
+        crawler.novel_url = "https://x.example/film"
+        with patch.object(any_video, "probe", return_value={**FILM, "adult": True}):
+            crawler.read_novel_info()
+        self.assertEqual(crawler.novel_tags, ["Movie", "Adult"])
+        self.poster_url.assert_not_called()
+
+    def test_a_films_poster_replaces_the_sites_thumbnail(self) -> None:
+        self.poster_url.return_value = "https://images.example/poster"
+        crawler = AnyVideoCrawler(origin="https://x.example")
+        crawler.novel_url = "https://x.example/film"
+        with patch.object(any_video, "probe", return_value=FILM):
+            crawler.read_novel_info()
+        self.poster_url.assert_called_once_with("A Film", False)
+        self.assertEqual(crawler.novel_cover, "https://images.example/poster")
 
     def test_the_crawler_lists_a_film_as_one_episode_tagged_movie(self) -> None:
         crawler = AnyVideoCrawler(origin="https://x.example")

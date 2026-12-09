@@ -111,6 +111,12 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
                     "synopsis": str(info.get("description") or "").strip(),
                     "cover": str(info.get("thumbnail") or ""),
                     "videos": videos,
+                    # the sites yt-dlp knows as adult ones say so of each video
+                    "adult": any(
+                        int(part.get("age_limit") or 0) >= 18
+                        for part in [info] + list(info.get("entries") or [])
+                        if isinstance(part, dict)
+                    ),
                 }
     with _lock:
         _probed[url] = (now, found, reason)
