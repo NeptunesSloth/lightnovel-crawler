@@ -2617,7 +2617,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var path = document.getElementById("videos-path").value.trim();
     if (!path) { log("Choose the video file or the show's folder first.", "log-err"); return; }
     var drop = document.getElementById("videos-delete").checked;
-    if (drop && !confirm("Delete the video files in " + path + " once each is in the library?\n\n" +
+    if (drop && !confirm("Delete the video files in " + path + " once each is in the library?\\n\\n" +
         "They are deleted for good, not moved to the Recycle Bin. The library keeps its copies.")) return;
     addVideos({
       delete_originals: drop,
