@@ -453,6 +453,10 @@ def start() -> None:
         args=("0.0.0.0", port),
     ).start()
 
+    from ..services import power
+
+    power.watch(_shut_down)
+
     try:
         reopened: List[float] = []
         while True:

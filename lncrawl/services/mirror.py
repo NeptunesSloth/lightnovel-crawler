@@ -24,6 +24,7 @@ from ..context import ctx
 from ..relocation import DATABASE, LATE, SKIPPED, MoveStopped, copy_tree
 from ..utils.file_tools import format_size
 from ..utils.notify import desktop_notify
+from . import power
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +179,8 @@ def _daily() -> None:
             kept = settings()
             folder = str(kept.get("folder") or "")
             due = time.time() - float(kept.get("last") or 0) > EVERY
-            if folder and due and Path(folder).is_dir():
+            # copying a whole library drains a battery: it waits for the charger
+            if folder and due and Path(folder).is_dir() and not power.on_battery():
                 start()
         except Exception as error:
             logger.info(f"Second copy: {error}")
