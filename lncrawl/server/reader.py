@@ -406,7 +406,7 @@ _READER_HTML = """<!DOCTYPE html>
   <div id="view-library">
     <div id="lib-home"></div>
     <div id="lib-continue-wrap" class="hidden">
-      <div class="shelf-title">⏵ Continue reading
+      <div class="shelf-title">⏵ Continue
         <a id="lib-continue-all" class="see-all" title="Show everything you are reading, last read first"></a></div>
       <div id="lib-continue" class="shelf"></div>
     </div>
@@ -1227,7 +1227,7 @@ _READER_HTML = """<!DOCTYPE html>
     els["lib-tag-list"].innerHTML = "";
     Object.keys(tags).sort(function (a, b) { return tags[b] - tags[a] || a.localeCompare(b); })
       .forEach(function (t) {
-        var o = document.createElement("option"); o.value = t; o.label = tags[t] + " novel(s)";
+        var o = document.createElement("option"); o.value = t; o.label = tags[t] + " title(s)";
         els["lib-tag-list"].appendChild(o);
       });
   }
@@ -1832,7 +1832,7 @@ _READER_HTML = """<!DOCTYPE html>
       if (lib.nsfwHidden && lib.all.length) els["lib-status"].textContent += " (" + lib.nsfwHidden + " NSFW hidden)";
       return;
     }
-    els["lib-status"].textContent = items.length + " novel(s)" +
+    els["lib-status"].textContent = items.length + " title(s)" +
       (words.length ? (fuzzy ? " close to “" + q.trim() + "” (no exact match)" : " matching “" + q.trim() + "”") : "") +
       (dupes ? " · possible duplicates — open one and press Merge to combine them" : "") +
       (kind ? " · " + els["lib-kind"].selectedOptions[0].textContent : "") +
@@ -2041,8 +2041,8 @@ _READER_HTML = """<!DOCTYPE html>
     api("/books/move", { method: "POST", body: JSON.stringify({ ids: ids, to: to }) }).then(function (b) {
       var m = (b && b.moving) || {};
       alert(to === "drive"
-        ? "Moving the books of " + m.total + " novel(s) to the drive (with anything new read or downloaded here). It carries on in the background; they can be read meanwhile."
-        : "Copying the books of " + m.total + " novel(s) to this computer. The drive keeps its copy too, so it still holds your whole library. It carries on in the background; they can be read meanwhile.");
+        ? "Moving the books of " + m.total + " title(s) to the drive (with anything new read or downloaded here). It carries on in the background; they can be read meanwhile."
+        : "Copying the books of " + m.total + " title(s) to this computer. The drive keeps its copy too, so it still holds your whole library. It carries on in the background; they can be read meanwhile.");
       lib.manage = false; lib.sel = {};
       els["lib-select"].textContent = "☑ Select";
       renderLibrary(); updateDelBtn();
@@ -2094,12 +2094,12 @@ _READER_HTML = """<!DOCTYPE html>
   }
   function renderGetChapters() {
     var n = (lib.everything || []).filter(detailsOnly).length;
-    els["lib-getch"].textContent = "⬇ Get chapters for " + n + " details-only novel(s)";
+    els["lib-getch"].textContent = "⬇ Get chapters for " + n + " details-only title(s)";
     els["lib-getch"].classList.toggle("hidden", !n);
     var part = partlyDownloaded().length;
-    els["lib-finish"].textContent = "⬇ Finish " + part + " partly downloaded novel(s)";
+    els["lib-finish"].textContent = "⬇ Finish " + part + " partly downloaded title(s)";
     els["lib-finish"].classList.toggle("hidden", !part);
-    els["lib-without"].textContent = "✓ Do without what can't be had in " + part + " novel(s)";
+    els["lib-without"].textContent = "✓ Do without what can't be had in " + part + " title(s)";
     els["lib-without"].classList.toggle("hidden", !part);
   }
   function partlyDownloaded() {
@@ -2116,7 +2116,7 @@ _READER_HTML = """<!DOCTYPE html>
     api("/job/create/bulk-download", { method: "POST", body: JSON.stringify({ urls: urls }) })
       .then(function (jobs) {
         jobs = Array.isArray(jobs) ? jobs : [jobs];
-        alert("Downloading the chapters of " + urls.length + " novel(s) (" + jobs.length + " site(s)). " +
+        alert("Downloading the chapters of " + urls.length + " title(s) (" + jobs.length + " site(s)). " +
           "It keeps going on its own, waiting out sites that block it, so you can leave it; " +
           "novels fill in as they arrive.");
         if (done) done(jobs[0]);
@@ -2172,7 +2172,7 @@ _READER_HTML = """<!DOCTYPE html>
   els["lib-finish"].addEventListener("click", function () {
     var todo = byRank(partlyDownloaded());
     if (!todo.length) return;
-    if (!confirm("Download the missing chapters of " + todo.length + " partly downloaded novel(s)? " +
+    if (!confirm("Download the missing chapters of " + todo.length + " partly downloaded title(s)? " +
         "Chapters already here are skipped. Ones a site cannot give stay missing: open such a novel to do without them.")) return;
     getChapters(todo);
   });
@@ -2181,7 +2181,7 @@ _READER_HTML = """<!DOCTYPE html>
   els["lib-without"].addEventListener("click", function () {
     var todo = partlyDownloaded();
     if (!todo.length) return;
-    if (!confirm("For " + todo.length + " partly downloaded novel(s): do without the chapters that were tried and could not be had? " +
+    if (!confirm("For " + todo.length + " partly downloaded title(s): do without the chapters that were tried and could not be had? " +
         "Novels lacking only those then count as complete. Chapters never tried stay missing, and it can be undone on each novel's page.")) return;
     var btn = this, done = 0, closed = 0;
     btn.disabled = true;
@@ -2190,7 +2190,7 @@ _READER_HTML = """<!DOCTYPE html>
       if (!n) {
         btn.disabled = false;
         loadLibrary();
-        alert(closed + " novel(s) now count as complete. " + (todo.length - closed) + " still lack chapters that were never tried or have not failed: Finish partly downloaded gets those.");
+        alert(closed + " title(s) now count as complete. " + (todo.length - closed) + " still lack chapters that were never tried or have not failed: Finish partly downloaded gets those.");
         return;
       }
       btn.textContent = "✓ Doing without… " + (done + 1) + " of " + todo.length;
@@ -2246,17 +2246,17 @@ _READER_HTML = """<!DOCTYPE html>
   }
   function renderUnf() {
     if (!unf) return;
-    els["unf-details"].textContent = "Only their details: " + unf.details_only + " novel(s), nothing downloaded";
-    els["unf-partial"].textContent = "Partly downloaded: " + unf.partial + " novel(s), " + unf.chapters + " chapter(s) go with them";
-    els["unf-all"].textContent = "Both: " + unf.count + " novel(s)";
+    els["unf-details"].textContent = "Only their details: " + unf.details_only + " title(s), nothing downloaded";
+    els["unf-partial"].textContent = "Partly downloaded: " + unf.partial + " title(s), " + unf.chapters + " chapter(s) go with them";
+    els["unf-all"].textContent = "Both: " + unf.count + " title(s)";
     var note = "Their reading positions go with them. This cannot be undone.";
-    if (unf.kept) note += " " + unf.kept + " unfinished novel(s) are kept: a download still running or queued is working on them" + ((unf.kept_by || []).length ? " (the site download of " + unf.kept_by.join(", ") + ")" : "") + ". Pause or stop it to delete those too.";
-    if (unf.ranked_kept) note += " " + unf.ranked_kept + " details-only novel(s) are kept for their rank.";
-    if (unf.behind) note += " " + unf.behind + " novel(s) that were fully downloaded and have new chapters since are not counted: those only need updating (to remove one anyway, use Select, then Delete).";
+    if (unf.kept) note += " " + unf.kept + " unfinished title(s) are kept: a download still running or queued is working on them" + ((unf.kept_by || []).length ? " (the site download of " + unf.kept_by.join(", ") + ")" : "") + ". Pause or stop it to delete those too.";
+    if (unf.ranked_kept) note += " " + unf.ranked_kept + " details-only title(s) are kept for their rank.";
+    if (unf.behind) note += " " + unf.behind + " title(s) that were fully downloaded and have new chapters since are not counted: those only need updating (to remove one anyway, use Select, then Delete).";
     els["unf-note"].textContent = note;
     var n = unfCount(unfKind());
     els["unf-go"].disabled = !n;
-    els["unf-go"].textContent = "🗑 Delete " + n + " novel(s)";
+    els["unf-go"].textContent = "🗑 Delete " + n + " title(s)";
   }
   document.querySelectorAll('input[name="unf-kind"]').forEach(function (r) { r.addEventListener("change", renderUnf); });
   // Which details-only novels are kept for their rank, as the address's ending.
@@ -2288,7 +2288,7 @@ _READER_HTML = """<!DOCTYPE html>
   els["unf-close"].addEventListener("click", function () { els["lib-unf"].classList.add("hidden"); });
   els["unf-go"].addEventListener("click", function () {
     var kind = unfKind(), n = unfCount(kind);
-    if (!n || !confirm("Delete " + n + " unfinished novel(s)? This cannot be undone.")) return;
+    if (!n || !confirm("Delete " + n + " unfinished title(s)? This cannot be undone.")) return;
     els["unf-go"].disabled = true;
     api("/novels/unfinished/remove?kind=" + kind + (unfRank() ? "&" + unfRank() : ""), { method: "POST" })
       .then(function () { watchUnfinished(); })
@@ -2301,7 +2301,7 @@ _READER_HTML = """<!DOCTYPE html>
     els["unf-bar"].style.width = pct + "%";
     els["unf-text"].textContent = r.running
       ? "Deleting " + r.done + " of " + r.total + " (" + pct + "%)" + (r.current ? ": " + r.current : "")
-      : "Deleted " + (r.done - r.failed) + " of " + r.total + " novel(s)." + (r.failed ? " " + r.failed + " could not be deleted: " + r.error : "");
+      : "Deleted " + (r.done - r.failed) + " of " + r.total + " title(s)." + (r.failed ? " " + r.failed + " could not be deleted: " + r.error : "");
   }
   // Only the progress while it runs: counting every unfinished novel again
   // reads every chapter row, each second, beside the removal it is watching.
@@ -2344,7 +2344,7 @@ _READER_HTML = """<!DOCTYPE html>
   els["lib-del"].addEventListener("click", function () {
     var ids = Object.keys(lib.sel);
     if (!ids.length) return;
-    if (!confirm("Delete " + ids.length + " novel(s) and their downloaded chapters? This cannot be undone.")) return;
+    if (!confirm("Delete " + ids.length + " title(s) and their downloaded chapters? This cannot be undone.")) return;
     var btn = this;
     btn.disabled = true;
     var i = 0;
@@ -2358,7 +2358,7 @@ _READER_HTML = """<!DOCTYPE html>
         updateDelBtn();
         loadLibrary(els["search"].value.trim());
         // a refusal must not look like nothing happened
-        if (failed) alert(failed + " of " + ids.length + " novel(s) could not be deleted: " + reason);
+        if (failed) alert(failed + " of " + ids.length + " title(s) could not be deleted: " + reason);
         return;
       }
       var id = ids[i++];
@@ -2498,7 +2498,7 @@ _READER_HTML = """<!DOCTYPE html>
   }
   els["lib-update"].addEventListener("click", function () {
     refreshNovels(lib.all.slice(), this, "⟳ Check updates", function (done, found) {
-      return found ? "Update check done — " + found + " novel(s) have new chapters."
+      return found ? "Update check done — " + found + " title(s) have new chapters."
         : "Update check done — no new chapters found.";
     });
   });
@@ -2516,7 +2516,7 @@ _READER_HTML = """<!DOCTYPE html>
     var items = lib.all.filter(missingDetails);
     refreshNovels(items, this, "✚ Fill in details", function (done) {
       var left = lib.all.filter(missingDetails).length;
-      return "Re-read the details of " + done + " novel(s)." +
+      return "Re-read the details of " + done + " title(s)." +
         (left ? " " + left + " still lack some — their sources don't provide them." : "");
     });
   });
@@ -2738,9 +2738,9 @@ _READER_HTML = """<!DOCTYPE html>
     els["auto-note"].textContent = (a.enabled
       ? "The server checks these once a day" + (a.download ? " and downloads what it finds." : ".")
       : "Off: use ⟳ Check updates to look now.") +
-      (st.last ? " Last check " + timeAgo(st.last) + " (" + (st.queued || 0) + " novel(s)); " +
-        since + " novel(s) got new chapters since." : (a.enabled ? " It hasn't run yet." : "")) +
-      (fresh.length ? " " + fresh.length + " novel(s) have chapters you haven't read." : "");
+      (st.last ? " Last check " + timeAgo(st.last) + " (" + (st.queued || 0) + " title(s)); " +
+        since + " title(s) got new chapters since." : (a.enabled ? " It hasn't run yet." : "")) +
+      (fresh.length ? " " + fresh.length + " title(s) have chapters you haven't read." : "");
     return fresh;
   }
   function notifyNew() {
@@ -3475,7 +3475,13 @@ _READER_HTML = """<!DOCTYPE html>
     els["repair-download"].classList.toggle("hidden", !repairedArtifacts[novel.id]);
     els["getch-btn"].classList.toggle("hidden", !detailsOnly(novel));
     els["getch-btn"].disabled = false;
-    els["getch-btn"].textContent = "⬇ Download all chapters";
+    var unit = anime ? "episode" : "chapter", thing = isMovie(novel) ? "film" : anime ? "show" : novel.manga ? "comic" : "novel";
+    els["getch-btn"].textContent = "⬇ Download all " + unit + "s";
+    els["chap-jump"].placeholder = "Go to " + unit + " #";
+    els["chap-more"].textContent = "Load more " + unit + "s";
+    els["del-btn"].title = "Delete this " + thing + " from your library";
+    els["prog-done"].title = anime ? "Count this " + thing + " as watched to the end" : "Count this " + thing + " as read to the end";
+    els["shelf-btn"].title = "Put this " + thing + " on your shelves";
     els["peek-btn"].classList.toggle("hidden", !detailsOnly(novel));
     els["peek-btn"].disabled = false;
     els["peek-box"].classList.add("hidden"); els["peek-box"].textContent = "";
@@ -3691,7 +3697,7 @@ _READER_HTML = """<!DOCTYPE html>
 
   els["del-btn"].addEventListener("click", function () {
     if (!current.novel) return;
-    if (!confirm('Delete "' + (current.novel.title || "this novel") + '" and all its downloaded chapters? This cannot be undone.')) return;
+    if (!confirm('Delete "' + (current.novel.title || "this title") + '" and all its downloaded ' + (isVideo(current.novel) ? "episodes" : "chapters") + '? This cannot be undone.')) return;
     api("/novel/" + current.novel.id, { method: "DELETE" }).then(function () {
       show("view-library");
       loadLibrary(els["search"].value.trim());
