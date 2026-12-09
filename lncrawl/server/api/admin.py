@@ -473,6 +473,7 @@ def import_videos(
             "titles": len(titles),
             "episodes": sum(len(found.episodes) for found in titles),
             "seasons": len(one.seasons) if one and one.kind == "tv" else 0,
+            "delete_originals": body.delete_originals,
         },
     )
 

@@ -609,8 +609,12 @@ def add(
     kind: Optional[Kind] = None,
     signal: Optional[Event] = None,
     on_progress: Optional[ProgressFn] = None,
+    delete_originals: bool = False,
 ) -> ImportStats:
-    """Add the film, show or films at ``path`` to the library; added again, brought up to date."""
+    """Add the film, show or films at ``path`` to the library; added again, brought up to date.
+
+    With ``delete_originals``, each video file is deleted once the library has its copy.
+    """
     signal = signal or Event()
     titles = plans(path, title, kind)
     stats = ImportStats()
@@ -627,12 +631,31 @@ def add(
     for found in titles:
         if signal.is_set():
             raise AbortedException()
-        _add_title(found, signal, stats, report)
+        _add_title(found, signal, stats, report, delete_originals)
     return stats
 
 
+def _drop_original(source: Path, target: Path) -> None:
+    """Delete ``source`` now that the library has ``target`` from it: never if that looks wrong."""
+    try:
+        kept = target.stat().st_size
+        # as it is (linked or copied): the same size; put into an MP4: something there
+        whole = kept == source.stat().st_size if source.suffix.lower() in PLAYS_AS_IS else kept > 0
+        if whole:
+            source.unlink()
+            logger.info(f"Deleted {source}: the library has it")
+        else:
+            logger.warning(f"Kept {source}: the library's copy of it does not look whole")
+    except OSError as error:
+        logger.warning(f"Could not delete {source}: {error}")
+
+
 def _add_title(
-    found: OwnTitle, signal: Event, stats: ImportStats, report: Callable[[str], None]
+    found: OwnTitle,
+    signal: Event,
+    stats: ImportStats,
+    report: Callable[[str], None],
+    delete_originals: bool = False,
 ) -> None:
     """Add one film or show to the library, counting it in ``stats``."""
     slug = safe_filename(found.title).strip().replace(" ", "-").lower() or "video"
@@ -686,6 +709,8 @@ def _add_title(
             stats.read += 1
             continue
         stats.size_read = before + size
+        if delete_originals:
+            _drop_original(episode.file, target)
         tracks = ""
         for language, file in episode.subtitles:
             try:

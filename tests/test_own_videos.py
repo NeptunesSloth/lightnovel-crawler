@@ -246,6 +246,37 @@ class IntoTheLibraryTests(unittest.TestCase):
         cover = self.ctx.files.resolve(self.novel("Night (1999)").cover_file)
         self.assertEqual(cover.read_bytes(), b"poster")
 
+    def test_originals_are_deleted_once_the_library_has_them(self) -> None:
+        files(self.mine, "Show/S01E01.mp4", "Show/S01E02.mkv", "Show/S01E03.mp4")
+        (self.mine / "Show" / "S01E01.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+
+        def into_mp4(source: Path, target: Path, signal) -> None:
+            target.write_bytes(b"converted")
+
+        def place(source: Path, target: Path, signal, moved) -> None:
+            if source.name == "S01E03.mp4":
+                raise OSError("the drive went away")
+            return placed(source, target, signal, moved)
+
+        placed = own_videos._place
+        with (
+            patch.object(own_videos, "_into_mp4", into_mp4),
+            patch.object(own_videos, "_place", place),
+        ):
+            stats = own_videos.add(self.mine / "Show", delete_originals=True)
+        self.assertEqual(stats.failed, 1)
+        left = sorted(f.name for f in (self.mine / "Show").iterdir())
+        # the one that failed stays, and so do the subtitles
+        self.assertEqual(left, ["S01E01.srt", "S01E03.mp4"])
+        folder = self.root / "novels" / self.novel("Show").id / "videos"
+        self.assertEqual((folder / "000001.mp4").read_bytes(), MP4 + b"Show/S01E01.mp4")
+        self.assertEqual((folder / "000002.mp4").read_bytes(), b"converted")
+
+    def test_originals_stay_unless_asked(self) -> None:
+        files(self.mine, "Night.mp4")
+        own_videos.add(self.mine / "Night.mp4")
+        self.assertTrue((self.mine / "Night.mp4").is_file())
+
     def test_a_poster_beside_the_film_wins(self) -> None:
         files(self.mine, "Night/Night.mp4")
         (self.mine / "Night" / "poster.jpg").write_bytes(b"mine")

@@ -692,6 +692,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
         <option value="tv">A TV show</option>
       </select>
     </div>
+    <label class="check" title="Frees the space the originals take. Each file is deleted for good (not to the Recycle Bin) only once the library's copy of it is complete; subtitles and posters stay."><input id="videos-delete" type="checkbox" /> Delete the originals once they are in the library</label>
     <button id="videos-add" class="secondary">Add to the library</button>
   </section>
 
@@ -2615,7 +2616,11 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (!requireAuth()) return;
     var path = document.getElementById("videos-path").value.trim();
     if (!path) { log("Choose the video file or the show's folder first.", "log-err"); return; }
+    var drop = document.getElementById("videos-delete").checked;
+    if (drop && !confirm("Delete the video files in " + path + " once each is in the library?\n\n" +
+        "They are deleted for good, not moved to the Recycle Bin. The library keeps its copies.")) return;
     addVideos({
+      delete_originals: drop,
       path: path,
       title: document.getElementById("videos-title").value.trim() || null,
       kind: document.getElementById("videos-kind").value || null
