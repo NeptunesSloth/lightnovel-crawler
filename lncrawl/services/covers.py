@@ -4,6 +4,9 @@ When a novel's cover cannot be downloaded (the site refused, the address was
 wrong for a while) the app draws a stand-in of coloured shapes. Each is tried
 again here, from the site the novel came from, and replaced when the real one
 comes down; one that still fails keeps its stand-in.
+
+Films and shows are given their posters (see ``posters``) in place of a still
+from the video or a site's thumbnail; one no catalogue knows keeps its cover.
 """
 
 import logging
@@ -15,6 +18,7 @@ import sqlmodel as sq
 from ..context import ctx
 from ..core.crawler import is_stand_in_cover
 from ..dao import Novel
+from . import posters
 
 logger = logging.getLogger(__name__)
 
@@ -28,32 +32,49 @@ _state: Dict[str, Any] = {
     "current": "",
 }
 
+Found = Tuple[List[Tuple[str, str, str, str]], List[Tuple[str, str, bool]], int]
 
-def _stand_ins() -> Tuple[List[Tuple[str, str, str, str]], int]:
-    """(novels whose cover is a stand-in and whose cover address is known, how many have none).
 
-    Each novel as (id, title, its address, its cover's address).
+def _stand_ins() -> Found:
+    """(novels whose cover is a stand-in and whose cover address is known, films and shows
+    with no poster, how many stand-ins have no address).
+
+    Each novel as (id, title, its address, its cover's address); each film or show as
+    (id, title, whether a show).
     """
     with ctx.db.session() as sess:
-        novels = [(n.id, n.title, n.url, n.cover_url or "") for n in sess.exec(sq.select(Novel))]
+        novels = [
+            (n.id, n.title, n.url, n.cover_url or "", n.tags) for n in sess.exec(sq.select(Novel))
+        ]
     books = getattr(ctx, "books", None)
     found: List[Tuple[str, str, str, str]] = []
+    videos: List[Tuple[str, str, bool]] = []
     unknown = 0
-    for novel_id, title, url, cover_url in novels:
+    for novel_id, title, url, cover_url, tags in novels:
         if books is not None and books.unavailable(novel_id):
             continue
-        if not is_stand_in_cover(ctx.files.resolve(f"novels/{novel_id}/cover.jpg")):
+        cover = ctx.files.resolve(f"novels/{novel_id}/cover.jpg")
+        show = posters.wants_poster(tags, cover)
+        if show is not None:
+            videos.append((novel_id, title, show))
+            continue
+        if not is_stand_in_cover(cover):
             continue
         if cover_url.startswith(("http://", "https://")):
             found.append((novel_id, title, url, cover_url))
         else:
             unknown += 1
-    return found, unknown
+    return found, videos, unknown
 
 
 def find() -> Dict[str, Any]:
-    found, unknown = _stand_ins()
-    return {"count": len(found), "no_address": unknown, "fetching": status()}
+    found, videos, unknown = _stand_ins()
+    return {
+        "count": len(found) + len(videos),
+        "posters": len(videos),
+        "no_address": unknown,
+        "fetching": status(),
+    }
 
 
 def status() -> Dict[str, Any]:
@@ -72,9 +93,9 @@ def start(user_id: str) -> Dict[str, Any]:
 
 def _fetch(user_id: str) -> None:
     try:
-        found, _ = _stand_ins()
+        found, videos, _ = _stand_ins()
         with _lock:
-            _state["total"] = len(found)
+            _state["total"] = len(found) + len(videos)
         for novel_id, title, url, cover_url in found:
             with _lock:
                 _state["current"] = title or ""
@@ -88,6 +109,19 @@ def _fetch(user_id: str) -> None:
                 fixed = False
             with _lock:
                 _state["fixed" if fixed else "failed"] += 1
+                _state["done"] += 1
+        for novel_id, title, show in videos:
+            with _lock:
+                _state["current"] = title or ""
+            poster = posters.fetch(title, show)
+            try:
+                if poster:
+                    ctx.files.save(f"novels/{novel_id}/cover.jpg", poster)
+            except Exception as error:
+                logger.warning(f"Could not store the poster of {title}: {error}")
+                poster = None
+            with _lock:
+                _state["fixed" if poster else "failed"] += 1
                 _state["done"] += 1
     except Exception as error:
         logger.warning(f"Fetching covers stopped: {error}")

@@ -24,6 +24,7 @@ from typing import Callable, Dict, List, Literal, Optional, Tuple
 from ..context import ctx
 from ..exceptions import AbortedException
 from ..utils.file_tools import atomic_write, safe_filename
+from . import posters
 from .crawler import video_file
 from .importer import (
     ImportStats,
@@ -645,11 +646,16 @@ def _add_title(
             (season, "Specials" if season == 0 else f"Season {season}") for season in found.seasons
         ]
     novel, created = _upsert_novel(book, found.title)
-    if found.cover is not None:
-        try:
-            ctx.files.save(novel.cover_file, found.cover.read_bytes())
-        except Exception as error:
-            logger.warning(f"Could not store the cover for {novel.title}: {error}")
+    try:
+        cover = found.cover.read_bytes() if found.cover is not None else None
+        # no poster beside it: the catalogue's, unless it has one already (a still is replaced)
+        wanted = posters.wants_poster(book.tags, ctx.files.resolve(novel.cover_file))
+        if cover is None and wanted is not None:
+            cover = posters.fetch(found.title, wanted, signal)
+        if cover is not None:
+            ctx.files.save(novel.cover_file, cover)
+    except Exception as error:
+        logger.warning(f"Could not store the cover for {novel.title}: {error}")
     ctx.tags.insert(book.tags)
 
     listed: List[ParsedChapter] = []

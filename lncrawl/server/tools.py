@@ -887,7 +887,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <details class="fold" id="fold-covers">
       <summary>Covers</summary>
     <p class="hint">A novel whose cover could not be downloaded gets a pattern of coloured
-      shapes instead. This fetches those covers again from their sites.</p>
+      shapes instead. This fetches those covers again from their sites. Films and shows
+      showing a still from the video or a site's thumbnail get their real poster, found by
+      name (and year) in the free Cinemeta catalogue; a poster of your own is kept.</p>
     <button id="covers-find" class="secondary" style="margin-top:0">Fetch missing covers</button>
     <p class="muted" id="covers-text"></p>
 
@@ -3183,10 +3185,11 @@ _TOOLS_HTML = """<!DOCTYPE html>
       if (r.fetching && r.fetching.running) { showCovers(r.fetching); watchCovers(); return; }
       var none = r.no_address ? " " + r.no_address + " more have no cover address yet: refresh those novels to get one." : "";
       if (!r.count) {
-        document.getElementById("covers-text").textContent = "No drawn covers to fetch." + none;
+        document.getElementById("covers-text").textContent = "No drawn covers or missing posters to fetch." + none;
         busy(btn, false); return;
       }
-      if (!confirm("Fetch " + r.count + " cover(s) again from their sites? It runs in the background." + none)) { busy(btn, false); document.getElementById("covers-text").textContent = ""; return; }
+      var films = r.posters ? " That includes looking up " + r.posters + " film/show poster(s) by name." : "";
+      if (!confirm("Fetch " + r.count + " cover(s)? It runs in the background." + films + none)) { busy(btn, false); document.getElementById("covers-text").textContent = ""; return; }
       return api("/admin/covers", { method: "POST" }).then(function (s) { showCovers(s); watchCovers(); });
     }).catch(function (e) {
       document.getElementById("covers-text").textContent = "Could not fetch covers: " + e.message; busy(btn, false);

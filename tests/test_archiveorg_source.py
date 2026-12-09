@@ -3,6 +3,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from lncrawl.services import posters
+
 SOURCE = Path(__file__).resolve().parents[1] / "sources" / "en" / "a" / "archiveorg.py"
 spec = importlib.util.spec_from_file_location("archiveorg_source", SOURCE)
 assert spec is not None and spec.loader is not None
@@ -58,6 +60,19 @@ SHOW = {
 
 
 class InternetArchiveTests(unittest.TestCase):
+    def setUp(self) -> None:
+        looked = patch.object(posters, "poster_url", return_value=None)
+        self.poster_url = looked.start()
+        self.addCleanup(looked.stop)
+
+    def test_a_poster_found_by_name_and_year_replaces_the_items_picture(self) -> None:
+        self.poster_url.return_value = "https://images.example/poster"
+        film = {**FILM, "metadata": {**FILM["metadata"], "year": "1931"}}
+        crawler = self.crawler("https://archive.org/details/a-festival", film)
+        crawler.read_novel_info()
+        self.poster_url.assert_called_once_with("A Festival (1931)", False)
+        self.assertEqual(crawler.novel_cover, "https://images.example/poster")
+
     def crawler(self, url: str, data: dict):
         crawler = archiveorg.InternetArchiveCrawler(origin="https://archive.org/")
         crawler.novel_url = url

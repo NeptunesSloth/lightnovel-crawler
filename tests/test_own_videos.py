@@ -229,10 +229,30 @@ class IntoTheLibraryTests(unittest.TestCase):
             fixture.stack.enter_context(patch.object(module, "ctx", self.ctx))
         self.root = Path(self.ctx.config.app.app_dir)
         self.mine = self.root / "my videos"
+        self.poster = fixture.stack.enter_context(
+            patch.object(own_videos.posters, "fetch", return_value=None)
+        )
 
     def novel(self, title: str) -> Novel:
         with self.ctx.db.session() as sess:
             return sess.exec(sq.select(Novel).where(Novel.title == title)).one()
+
+    def test_a_film_with_no_poster_beside_it_gets_the_catalogues(self) -> None:
+        files(self.mine, "Night (1999).mp4")
+        self.poster.return_value = b"poster"
+        own_videos.add(self.mine / "Night (1999).mp4")
+        self.poster.assert_called_once()
+        self.assertEqual(self.poster.call_args.args[:2], ("Night (1999)", False))
+        cover = self.ctx.files.resolve(self.novel("Night (1999)").cover_file)
+        self.assertEqual(cover.read_bytes(), b"poster")
+
+    def test_a_poster_beside_the_film_wins(self) -> None:
+        files(self.mine, "Night/Night.mp4")
+        (self.mine / "Night" / "poster.jpg").write_bytes(b"mine")
+        own_videos.add(self.mine / "Night")
+        self.poster.assert_not_called()
+        cover = self.ctx.files.resolve(self.novel("Night").cover_file)
+        self.assertEqual(cover.read_bytes(), b"mine")
 
     def test_a_film_is_one_video_to_watch_tagged_as_a_movie(self) -> None:
         files(self.mine, "Night.mp4")
