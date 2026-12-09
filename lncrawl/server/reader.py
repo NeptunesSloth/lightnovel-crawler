@@ -3790,6 +3790,26 @@ _READER_HTML = """<!DOCTYPE html>
     if (pe.serial && n.chapter_count) return Math.min(100, Math.round(100 * pe.serial / n.chapter_count));
     return 0;
   }
+  // Smaller video: chosen on this device, else on by itself on mobile data or Data Saver
+  var SMALL = "lncrawl_reader_small";
+  function smallWanted() {
+    try { var chosen = localStorage.getItem(SMALL); if (chosen) return chosen === "1"; } catch (e) {}
+    var c = navigator.connection;
+    return !!(c && (c.saveData || c.type === "cellular"));
+  }
+  // Android's browsers play HLS through hls.js, fetched the first time it is needed
+  var hlsLoading = null;
+  function loadHls() {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    hlsLoading = hlsLoading || new Promise(function (ok, fail) {
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js";
+      s.onload = function () { ok(window.Hls); };
+      s.onerror = function () { hlsLoading = null; fail(new Error("hls.js could not be loaded")); };
+      document.head.appendChild(s);
+    });
+    return hlsLoading;
+  }
   function videoPositions() { try { return JSON.parse(localStorage.getItem(VPOS) || "{}"); } catch (e) { return {}; } }
   function hydrateVideo(root, novel, chapterId, nextId) {
     var video = root.querySelector("video[src]");
@@ -3824,6 +3844,35 @@ _READER_HTML = """<!DOCTYPE html>
     });
     save.title = "Keeps the video in your phone's Downloads (Files on iPhone), to play there with no Wi-Fi or data. VLC also shows the subtitles saved beside it.";
     if (video.parentNode) video.parentNode.insertBefore(save, video.nextSibling);
+    // Smaller video: made at 480 lines as it plays, for mobile data (about a quarter of the size)
+    if (serial) {
+      var smallUrl = "/api/small-video/" + encodeURIComponent(novel.id) + "/" + Number(serial) +
+        "/index.m3u8?token=" + encodeURIComponent(token());
+      var smallLink = document.createElement("a"); smallLink.href = "#";
+      var showSmall = function () { smallLink.textContent = "📶 Smaller video: " + (smallWanted() ? "on" : "off"); };
+      var useSmall = function (on) {
+        var at = video.currentTime || 0, playing = !video.paused;
+        if (at > 5) started = at;
+        if (video._hls) { video._hls.destroy(); video._hls = null; }
+        var back = function () { video.src = inLibrary(src); };
+        if (!on) back();
+        else if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = smallUrl;
+        else loadHls().then(function (Hls) {
+          if (!Hls || !Hls.isSupported()) return back();
+          var h = new Hls(); video._hls = h; h.loadSource(smallUrl); h.attachMedia(video);
+        }).catch(back);
+        if (playing) video.play().catch(function () {});
+      };
+      smallLink.title = "Plays a smaller copy (480 lines) made by this computer as you watch: for mobile data. Off plays the file as it is. On by itself on a phone on mobile data.";
+      smallLink.addEventListener("click", function (e) {
+        e.preventDefault();
+        try { localStorage.setItem(SMALL, smallWanted() ? "0" : "1"); } catch (err) {}
+        showSmall(); useSmall(smallWanted());
+      });
+      showSmall();
+      save.appendChild(document.createTextNode(" · ")); save.appendChild(smallLink);
+      if (smallWanted()) setTimeout(function () { useSmall(true); }, 0);
+    }
     // where it stopped: on this device, else as your other device left it
     var here0 = posOf(novel.id);
     var saved = 0, started = videoPositions()[chapterId] || (here0 && here0.id === chapterId ? here0.t || 0 : 0);
