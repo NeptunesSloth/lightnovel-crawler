@@ -3775,6 +3775,25 @@ _READER_HTML = """<!DOCTYPE html>
       if (name.indexOf("videos/") === 0) track.src = inLibrary(name);
     });
     video.src = inLibrary(src);
+    // Save to phone: the file itself, to watch with no connection at all (a download
+    // needs no https, unlike the offline cache), and its subtitles named to go with it
+    var serial = (src.match(/(\\d+)\\.mp4$/) || [])[1];
+    var base = String(novel.title || "Video").replace(/[\\\\/:*?"<>|]+/g, " ").trim() +
+      (isMovie(novel) || !serial ? "" : " - " + Number(serial));
+    var save = document.createElement("p"); save.className = "video-save muted";
+    var links = [["⬇ Save to phone", src, base + ".mp4"]];
+    video.querySelectorAll("track[src]").forEach(function (track) {
+      var name = track.getAttribute("src") || "", lang = track.getAttribute("srclang") || "und";
+      if (name.indexOf("videos/") === 0) links.push(["subtitles (" + lang + ")", name, base + "." + lang + ".vtt"]);
+    });
+    links.forEach(function (l, i) {
+      var a = document.createElement("a");
+      a.textContent = l[0]; a.href = inLibrary(l[1]); a.setAttribute("download", l[2]);
+      if (i) save.appendChild(document.createTextNode(" · "));
+      save.appendChild(a);
+    });
+    save.title = "Keeps the video in your phone's Downloads (Files on iPhone), to play there with no Wi-Fi or data. VLC also shows the subtitles saved beside it.";
+    if (video.parentNode) video.parentNode.insertBefore(save, video.nextSibling);
     // where it stopped: on this device, else as your other device left it
     var here0 = posOf(novel.id);
     var saved = 0, started = videoPositions()[chapterId] || (here0 && here0.id === chapterId ? here0.t || 0 : 0);
