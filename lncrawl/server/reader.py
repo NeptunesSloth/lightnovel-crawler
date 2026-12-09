@@ -515,6 +515,7 @@ _READER_HTML = """<!DOCTYPE html>
       <label class="check" title="Show only titles that appear more than once (the same story from different sources); open one and press Merge to combine them"><input id="lib-dupes" type="checkbox" /> Possible duplicates</label>
       <label class="check" title="Hide Boys' Love novels and comics (BL, Yaoi, Shounen Ai, Danmei)"><input id="lib-nobl" type="checkbox" /> Hide BL</label>
       <label class="check" title="Hide adult novels and comics (tagged Adult, Mature, Smut, Ecchi, Hentai, Erotica…) everywhere in the Reader. Kept on this and your other devices until you untick it."><input id="lib-nonsfw" type="checkbox" /> Hide NSFW</label>
+      <button id="lib-nsfw-pin" class="secondary" type="button" title="Set a PIN: adult titles then stay hidden on every device until it is entered">🔒 PIN</button>
       <label class="check" title="Hide machine-translated (MTL) novels"><input id="lib-nomtl" type="checkbox" /> Hide MTL</label>
       <label class="check" title="Show only novels with no chapters downloaded yet, such as ones a discovery added with just their details"><input id="lib-noch" type="checkbox" /> No chapters yet</label>
       <button id="lib-clear" class="hidden" title="Clear every filter">✕ Clear filters</button>
@@ -998,7 +999,7 @@ _READER_HTML = """<!DOCTYPE html>
   }
 
   var els = {};
-  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-top","unf-unranked","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","peek-btn","peek-box","lib-clear","lib-cats",
+  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-nsfw-pin","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-top","unf-unranked","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","peek-btn","peek-box","lib-clear","lib-cats",
    "lib-update","lib-status","lib-list","view-novel","novel-cover","novel-title","novel-meta","novel-tags",
    "novel-synopsis","continue-btn","heal-btn","heal-msg","chap-list","chap-more-wrap","chap-more",
    "view-reader","reader-title","reader-content","prev-btn","next-btn","reader-pos","font-up",
@@ -1409,7 +1410,12 @@ _READER_HTML = """<!DOCTYPE html>
   }
   // An option, not a filter: kept with the reading settings (synced between
   // devices), and Clear filters leaves it on.
-  function hideNSFW() { return (prefs || loadPrefs()).nsfw === "hide"; }
+  // With a PIN set they are hidden whatever the setting, until the PIN is
+  // entered; then shown in this tab only, until it is closed or Hide is ticked.
+  var nsfwPin = false, PIN_OPEN = "lncrawl_reader_nsfw_open";
+  function pinOpen() { try { return sessionStorage.getItem(PIN_OPEN) === "1"; } catch (e) { return false; } }
+  function setPinOpen(open) { try { open ? sessionStorage.setItem(PIN_OPEN, "1") : sessionStorage.removeItem(PIN_OPEN); } catch (e) {} }
+  function hideNSFW() { return nsfwPin ? !pinOpen() : (prefs || loadPrefs()).nsfw === "hide"; }
   function sfw(list) { return hideNSFW() ? list.filter(function (n) { return !isNSFW(n); }) : list; }
 
   // [min, max] chapters from the Length filter, or null when it is off
@@ -2395,11 +2401,35 @@ _READER_HTML = """<!DOCTYPE html>
   els["lib-shelf"].addEventListener("change", renderLibrary);
   els["lib-nobl"].addEventListener("change", renderLibrary);
   els["lib-nonsfw"].checked = hideNSFW();
+  function nsfwChanged() { els["lib-nonsfw"].checked = hideNSFW(); renderContinue(); renderLibrary(); }
   els["lib-nonsfw"].addEventListener("change", function () {
-    prefs.nsfw = els["lib-nonsfw"].checked ? "hide" : "";
-    savePrefs(prefs);
-    renderContinue(); renderLibrary();
+    if (!nsfwPin) {
+      prefs.nsfw = els["lib-nonsfw"].checked ? "hide" : "";
+      savePrefs(prefs);
+      return nsfwChanged();
+    }
+    if (els["lib-nonsfw"].checked) { setPinOpen(false); return nsfwChanged(); }
+    var pin = prompt("PIN to show adult titles");
+    if (!pin) return nsfwChanged();
+    api("/settings/nsfw-pin/check", { method: "POST", body: JSON.stringify({ pin: pin }) })
+      .then(function () { setPinOpen(true); })
+      .catch(function (e) { alert(e.message); })
+      .then(nsfwChanged);
   });
+  els["lib-nsfw-pin"].addEventListener("click", function () {
+    var old = "";
+    if (nsfwPin) { old = prompt("Your current PIN (to change or remove it)"); if (old === null) return; }
+    var pin = prompt(nsfwPin ? "New PIN of 4 or more digits, or leave it empty to remove the PIN"
+      : "A PIN of 4 or more digits. Adult titles then stay hidden on every device until it is entered.");
+    if (pin === null) return;
+    api("/settings/nsfw-pin", { method: "PUT", body: JSON.stringify({ pin: pin, old_pin: old }) })
+      .then(function (r) {
+        nsfwPin = !!r.set; setPinOpen(false); nsfwChanged();
+        alert(nsfwPin ? "PIN set: adult titles are hidden until it is entered." : "PIN removed.");
+      })
+      .catch(function (e) { alert(e.message); });
+  });
+  api("/settings/nsfw-pin").then(function (r) { nsfwPin = !!(r && r.set); nsfwChanged(); }).catch(function () {});
   els["lib-len"].addEventListener("change", function () {
     els["lib-len-custom"].classList.toggle("hidden", this.value !== "custom");
     renderLibrary();

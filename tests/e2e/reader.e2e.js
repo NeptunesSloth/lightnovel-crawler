@@ -480,6 +480,36 @@ async function clearFilters(page) {
     await N.close();
   }
 
+  console.log("Adult PIN");
+  {
+    const P = await open(browser);
+    const answers = [];
+    P.on("dialog", (d) => (d.type() === "prompt" ? d.accept(answers.shift() || "") : d.accept()));
+    const hidden = async (page) => /1 NSFW hidden/.test(await page.textContent("#lib-status"));
+    const ticked = (page) => page.$eval("#lib-nonsfw", (c) => c.checked);
+    await P.click("#lib-filters-btn");
+    answers.push("1234");
+    await P.click("#lib-nsfw-pin"); await P.waitForTimeout(800);
+    check("setting a PIN hides adult titles", (await ticked(P)) && (await hidden(P)));
+    answers.push("9999");
+    await P.click("#lib-nonsfw"); await P.waitForTimeout(800);
+    check("a wrong PIN keeps them hidden", (await ticked(P)) && (await hidden(P)));
+    answers.push("1234");
+    await P.click("#lib-nonsfw"); await P.waitForTimeout(800);
+    check("the right PIN shows them", !(await ticked(P)) && !(await hidden(P)));
+    const Q = await open(browser);
+    check("another tab starts with them hidden", await hidden(Q));
+    await Q.close();
+    answers.push("1234", "");
+    await P.click("#lib-nsfw-pin"); await P.waitForTimeout(800);
+    let asked = 0;
+    P.on("dialog", (d) => { if (d.type() === "prompt") asked++; });
+    if (await ticked(P)) { await P.click("#lib-nonsfw"); await P.waitForTimeout(600); }
+    check("with the PIN removed they show with no PIN asked", !(await ticked(P)) && !(await hidden(P)) && asked === 0, asked);
+    check("no errors with the PIN", P.errors.length === 0, P.errors);
+    await P.close();
+  }
+
   console.log("Reading screen");
   {
     const S = await open(browser);
