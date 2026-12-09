@@ -8,10 +8,13 @@ size, and per-novel reading-position memory. Kept outside ``lncrawl/server/web``
 markup is embedded as a string so it always ships with the wheel/exe.
 """
 
+from functools import lru_cache
+from pathlib import Path
+
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from .caching import blob_response, text_blob
+from .caching import Blob, blob_response, make_blob, text_blob
 from .theme import themed
 
 router = APIRouter()
@@ -3809,7 +3812,7 @@ _READER_HTML = """<!DOCTYPE html>
     if (window.Hls) return Promise.resolve(window.Hls);
     hlsLoading = hlsLoading || new Promise(function (ok, fail) {
       var s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js";
+      s.src = "/reader/hls.js";  // shipped with the app: works with no internet
       s.onload = function () { ok(window.Hls); };
       s.onerror = function () { hlsLoading = null; fail(new Error("hls.js could not be loaded")); };
       document.head.appendChild(s);
@@ -4492,3 +4495,17 @@ async def reader_manifest(request: Request) -> Response:
 @router.get("/reader/icon.svg", include_in_schema=False)
 async def reader_icon(request: Request) -> Response:
     return blob_response(request, text_blob(_ICON_SVG, "image/svg+xml"), _DAILY)
+
+
+# hls.js 1.5.17, kept in the app so smaller video plays with no internet
+_HLS = Path(__file__).parent.parent / "assets" / "scripts" / "hls.min.js"
+
+
+@lru_cache(maxsize=1)
+def _hls_blob() -> Blob:
+    return make_blob(_HLS.read_bytes(), "application/javascript")
+
+
+@router.get("/reader/hls.js", include_in_schema=False)
+async def reader_hls(request: Request) -> Response:
+    return blob_response(request, _hls_blob(), _DAILY)
