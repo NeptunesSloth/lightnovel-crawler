@@ -921,6 +921,33 @@ def deployment_check(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     }
 
 
+@router.get("/take-in", summary="How taking in another library's titles is going")
+def take_in_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import library_merge
+
+    return library_merge.status()
+
+
+@router.post("/take-in", summary="Take in the titles another library has that this one lacks")
+def take_in_start(
+    folder: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, Any]:
+    from ...services import library_merge
+
+    try:
+        return library_merge.start(folder)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.delete("/take-in", summary="Stop taking in another library")
+def take_in_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import library_merge
+
+    library_merge.stop()
+    return library_merge.status()
+
+
 @router.get("/second-copy", summary="The second copy of the library on another drive")
 def second_copy_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import mirror

@@ -807,6 +807,22 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <button id="deploy-check" class="secondary" style="margin-top:0">Check again</button>
 
     </details>
+    <details class="fold" id="fold-takein">
+      <summary>Take in another laptop's library</summary>
+    <p class="hint">Plug in the other laptop's library drive and choose its library folder (the one
+      with <code>sqlite.db</code> in it). Every title it has that yours does not is copied in, with
+      its chapters, pages, videos and cover. Titles you already have are left as they are, and
+      nothing on the other drive is changed. E-books are not copied: they are made again when needed.</p>
+    <label for="takein-folder">Their library folder</label>
+    <div class="row">
+      <input id="takein-folder" type="text" placeholder="e.g. F:\\LNCrawl" />
+      <button type="button" class="secondary browse" data-for="takein-folder" style="margin-top:0">Browse…</button>
+      <button id="takein-go" class="secondary" style="margin-top:0">Take in what's new</button>
+      <button id="takein-stop" class="secondary hidden" style="margin-top:0">Stop</button>
+    </div>
+    <p class="muted" id="takein-text" aria-live="polite"></p>
+
+    </details>
     <details class="fold" id="fold-move" open>
       <summary>Move the library to another drive</summary>
     <p class="hint">Everything is copied while you keep using the app (downloads pause), then it
@@ -1119,7 +1135,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
     if (name === "zip" && token()) loadZipTitles();
-    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); loadMirror(); loadDeploy(); }
+    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); loadMirror(); loadDeploy(); loadTakeIn(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2847,6 +2863,37 @@ _TOOLS_HTML = """<!DOCTYPE html>
     api("/admin/offline", { method: "PUT", body: JSON.stringify({ on: box.checked }) })
       .then(function (r) { box.checked = !!r.on; log(r.on ? "Offline mode is on." : "Offline mode is off: the app may use the internet again.", "log-info"); })
       .catch(function (e) { box.checked = !box.checked; log("Could not change offline mode: " + e.message, "log-err"); });
+  });
+
+  // ---- Take in another laptop's library ----
+  var takeInTimer = null;
+  function showTakeIn(s) {
+    var text = "";
+    if (s.folder) {
+      var got = s.added.toLocaleString() + " of " + s.total.toLocaleString() + " new title(s) taken in";
+      text = s.running ? (s.total ? got + " (" + fmtSize(s.bytes || 0) + " so far)…" : "Reading the other library…")
+        : got + " from " + s.folder + ". " + s.already.toLocaleString() + " were here already." +
+          (s.failed ? " " + s.failed + " could not be taken in." : "");
+      if (s.error) text += " " + s.error;
+    }
+    document.getElementById("takein-text").textContent = text;
+    document.getElementById("takein-stop").classList.toggle("hidden", !s.running);
+    document.getElementById("takein-go").disabled = !!s.running;
+    if (s.running && !takeInTimer) takeInTimer = setInterval(loadTakeIn, 2000);
+    if (!s.running && takeInTimer) { clearInterval(takeInTimer); takeInTimer = null; }
+  }
+  function loadTakeIn() {
+    api("/admin/take-in", { method: "GET" }).then(showTakeIn).catch(function () {});
+  }
+  document.getElementById("takein-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var folder = document.getElementById("takein-folder").value.trim();
+    if (!folder) { log("Choose the other library's folder first.", "log-err"); return; }
+    api("/admin/take-in", { method: "POST", body: JSON.stringify({ folder: folder }) }).then(showTakeIn)
+      .catch(function (e) { log("Could not take in that library: " + e.message, "log-err"); });
+  });
+  document.getElementById("takein-stop").addEventListener("click", function () {
+    api("/admin/take-in", { method: "DELETE" }).then(showTakeIn).catch(function () {});
   });
 
   // ---- Second copy on another drive ----
