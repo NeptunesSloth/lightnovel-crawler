@@ -922,6 +922,23 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <button id="backup-btn" class="secondary" style="margin-top:0">Create a backup</button>
 
     </details>
+    <details class="fold" id="fold-mirror" open>
+      <summary>Second copy on another drive</summary>
+    <p class="hint">Keeps a full copy of the library in a folder on another drive, brought up to
+      date once a day while that drive is plugged in. Only what is new or changed is copied, and
+      nothing is removed from the copy, so a title deleted by mistake is still there. If a file
+      cannot be read for the copy, you are told: it is a sign the library's drive is failing.</p>
+    <label for="mirror-folder">Folder</label>
+    <div class="row">
+      <input id="mirror-folder" type="text" placeholder="e.g. E:\\LNCrawl copy" />
+      <button type="button" class="secondary browse" data-for="mirror-folder" style="margin-top:0">Browse…</button>
+      <button id="mirror-save" class="secondary" style="margin-top:0">Keep the copy here</button>
+      <button id="mirror-now" class="secondary" style="margin-top:0">Copy now</button>
+    </div>
+    <p class="muted" id="mirror-text"></p>
+    <p class="log-err hidden" id="mirror-warn" role="alert"></p>
+
+    </details>
     <details class="fold" id="fold-phone">
       <summary>Read on your phone</summary>
     <p class="hint">Shows a code to scan. Your phone has to be on the same Wi-Fi as this computer.</p>
@@ -1088,7 +1105,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
     if (name === "zip" && token()) loadZipTitles();
-    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); }
+    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); loadMirror(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2777,6 +2794,48 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
   document.getElementById("books-all-drive").addEventListener("click", function () { moveAll("drive"); });
   document.getElementById("books-all-here").addEventListener("click", function () { moveAll("here"); });
+
+  // ---- Second copy on another drive ----
+  var mirrorTimer = null;
+  function showMirror(s) {
+    var input = document.getElementById("mirror-folder");
+    if (s.folder && document.activeElement !== input) input.value = s.folder;
+    var text = !s.folder ? "No second copy is kept."
+      : s.running ? "Copying: " + s.files.toLocaleString() + " file(s), " + fmtSize(s.bytes) + " so far…"
+      : !s.reachable ? "The copy's folder cannot be reached: plug in its drive and it is brought up to date within the hour."
+      : s.last ? "Up to date as of " + new Date(s.last * 1000).toLocaleString() + " (" + fmtSize(s.last_size || 0) + " copied that time)."
+      : "Not copied yet: press Copy now, or it starts by itself within the hour.";
+    if (s.error) text += " Last try failed: " + s.error;
+    document.getElementById("mirror-text").textContent = text;
+    var warn = document.getElementById("mirror-warn");
+    warn.classList.toggle("hidden", !s.unreadable_count);
+    if (s.unreadable_count) {
+      warn.textContent = "⚠ " + s.unreadable_count + " file(s) on the library's drive could not be read for the copy. " +
+        "That is a sign the drive is failing: keep the copy safe, and move the library to a healthy drive soon. " +
+        "For example: " + s.unreadable.slice(0, 5).join(", ");
+    }
+    if (s.running && !mirrorTimer) mirrorTimer = setInterval(loadMirror, 3000);
+    if (!s.running && mirrorTimer) { clearInterval(mirrorTimer); mirrorTimer = null; }
+  }
+  function loadMirror() {
+    api("/admin/second-copy", { method: "GET" }).then(showMirror).catch(function () {});
+  }
+  document.getElementById("mirror-save").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var folder = document.getElementById("mirror-folder").value.trim();
+    if (!folder && !confirm("Stop keeping a second copy? The copy already made stays where it is.")) return;
+    api("/admin/second-copy", { method: "PUT", body: JSON.stringify({ folder: folder }) })
+      .then(function (s) {
+        showMirror(s);
+        if (s.folder) return api("/admin/second-copy", { method: "POST" }).then(showMirror);
+      })
+      .catch(function (e) { log("Could not keep the copy there: " + e.message, "log-err"); });
+  });
+  document.getElementById("mirror-now").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    api("/admin/second-copy", { method: "POST" }).then(showMirror)
+      .catch(function (e) { log("Could not copy now: " + e.message, "log-err"); });
+  });
 
   function loadMove() {
     api("/admin/library/location", { method: "GET" }).then(showMove).catch(function () {});

@@ -864,6 +864,35 @@ def extras_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     return extras.status()
 
 
+@router.get("/second-copy", summary="The second copy of the library on another drive")
+def second_copy_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import mirror
+
+    return mirror.status()
+
+
+@router.put("/second-copy", summary="Choose the folder for the second copy (empty: keep none)")
+def second_copy_choose(
+    folder: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, Any]:
+    from ...services import mirror
+
+    try:
+        return mirror.choose(folder)
+    except (ValueError, OSError) as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.post("/second-copy", summary="Bring the second copy up to date now, in the background")
+def second_copy_start(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import mirror
+
+    try:
+        return mirror.start()
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.get("/covers", summary="Novels whose cover the app drew because the real one failed")
 def find_stand_in_covers(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import covers

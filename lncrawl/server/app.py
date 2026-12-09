@@ -86,6 +86,9 @@ async def lifespan(_app: FastAPI):
         from ..services import ytdlp_update
 
         ytdlp_update.start()  # video sites change often: a newer yt-dlp, once a day
+        from ..services import mirror
+
+        mirror.watch()  # the second copy of the library, once a day while its drive is in
         yield
     finally:
         ctx.destroy()
