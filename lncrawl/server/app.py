@@ -83,6 +83,9 @@ async def lifespan(_app: FastAPI):
         ctx.recommendations.warmup()
         # running from the folder a move put the library in: remove the old copy
         ctx.library_move.on_startup()
+        from ..services import ytdlp_update
+
+        ytdlp_update.start()  # video sites change often: a newer yt-dlp, once a day
         yield
     finally:
         ctx.destroy()

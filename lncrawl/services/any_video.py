@@ -16,6 +16,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..exceptions import AbortedException
+from . import ytdlp_update
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ class _Quiet:
 
 def available() -> bool:
     try:
+        ytdlp_update.use_newest()
         import yt_dlp  # noqa: F401
     except Exception:
         return False
@@ -160,6 +162,7 @@ def save(url: str, target: Path, signal: Optional[Event] = None) -> None:
     Subtitles land as ``<target's name>.<language>.vtt``, as the library names
     them. Raises with yt-dlp's own reason when the page will not give its video.
     """
+    ytdlp_update.use_newest()
     import yt_dlp
 
     from ..core import transfer
