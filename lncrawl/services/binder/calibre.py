@@ -42,6 +42,11 @@ def __calibre_exe_path() -> Optional[Path]:
     return path
 
 
+def has_local_calibre() -> bool:
+    """Calibre installed on this computer: other e-book formats with no internet."""
+    return __calibre_exe_path() is not None
+
+
 def is_calibre_available() -> bool:
     """Whether any conversion backend (API service or local Calibre) is usable."""
     if ctx.config.calibre.api_enabled:

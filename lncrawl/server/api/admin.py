@@ -865,6 +865,62 @@ def extras_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     return extras.status()
 
 
+@router.get("/offline", summary="Whether offline mode is on (nothing is fetched from the internet)")
+def offline_status(user: User = Security(ensure_admin)) -> Dict[str, bool]:
+    from ...services import offline
+
+    return {"on": offline.is_on()}
+
+
+@router.put("/offline", summary="Turn offline mode on or off")
+def offline_turn(
+    on: bool = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, bool]:
+    from ...services import offline
+
+    offline.turn(on)
+    return {"on": offline.is_on()}
+
+
+@router.get("/deployment", summary="Is the library ready to be used with no internet?")
+def deployment_check(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    import sqlmodel as sq
+
+    from ...dao import Job, Novel
+    from ...enums import JobStatus
+    from ...services import hls, mirror, offline, unfinished
+    from ...services.binder.calibre import has_local_calibre
+
+    found = unfinished.find()
+    with ctx.db.session() as sess:
+        titles = sess.scalar(sq.select(sq.func.count()).select_from(Novel))
+        waiting = sess.scalar(
+            sq.select(sq.func.count())
+            .select_from(Job)
+            .where(
+                Job.parent_job_id.is_(None),  # type: ignore[union-attr]
+                Job.status.in_([JobStatus.PENDING, JobStatus.RUNNING]),  # type: ignore[attr-defined]
+            )
+        )
+    try:
+        free: Optional[int] = shutil.disk_usage(ctx.config.app.app_dir).free
+    except OSError:
+        free = None
+    copy = mirror.status()
+    return {
+        "offline": offline.is_on(),
+        "calibre": has_local_calibre(),
+        "ffmpeg": bool(hls.ffmpeg()),
+        "titles": titles or 0,
+        "details_only": found["details_only"],
+        "partial": found["partial"],
+        "downloads_waiting": waiting or 0,
+        "free": free,
+        "second_copy": bool(copy.get("folder")),
+        "second_copy_last": copy.get("last"),
+    }
+
+
 @router.get("/second-copy", summary="The second copy of the library on another drive")
 def second_copy_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import mirror

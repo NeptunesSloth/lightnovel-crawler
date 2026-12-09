@@ -794,6 +794,19 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <div id="found-list"></div>
     </div>
 
+    <details class="fold" id="fold-deploy" open>
+      <summary>Ready to go with no internet</summary>
+    <p class="hint">Check this before you lose the connection. A ✓ works with no internet;
+      a ✗ needs fixing while you still have one.</p>
+    <div class="row checkbox">
+      <input id="offline-on" type="checkbox" />
+      <label for="offline-on" style="margin:0">Offline mode: never try the internet. Posters, updates
+        and downloads fail at once instead of waiting to time out. Turn it off to download again.</label>
+    </div>
+    <ul id="deploy-list"></ul>
+    <button id="deploy-check" class="secondary" style="margin-top:0">Check again</button>
+
+    </details>
     <details class="fold" id="fold-move" open>
       <summary>Move the library to another drive</summary>
     <p class="hint">Everything is copied while you keep using the app (downloads pause), then it
@@ -1106,7 +1119,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
     if (name === "zip" && token()) loadZipTitles();
-    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); loadMirror(); }
+    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); loadMirror(); loadDeploy(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2799,6 +2812,42 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
   document.getElementById("books-all-drive").addEventListener("click", function () { moveAll("drive"); });
   document.getElementById("books-all-here").addEventListener("click", function () { moveAll("here"); });
+
+  // ---- Ready to go with no internet ----
+  function showDeploy(d) {
+    document.getElementById("offline-on").checked = !!d.offline;
+    var rows = [
+      [d.partial === 0 && d.details_only === 0, d.partial === 0 && d.details_only === 0
+        ? "Every one of the " + d.titles.toLocaleString() + " title(s) is fully downloaded."
+        : (d.partial + d.details_only).toLocaleString() + " of " + d.titles.toLocaleString() + " title(s) are not fully downloaded (" +
+          d.partial.toLocaleString() + " partly, " + d.details_only.toLocaleString() + " only their details). Finish them in the Reader."],
+      [!d.downloads_waiting, d.downloads_waiting ? d.downloads_waiting + " download(s) still running or waiting." : "No downloads left waiting."],
+      [d.free == null || d.free > 20e9, d.free == null ? "Free space unknown." : fmtSize(d.free) + " free on the library's drive."],
+      [d.ffmpeg, d.ffmpeg ? "Videos can be converted and shrunk." : "ffmpeg is missing: videos that need converting will not play."],
+      [d.calibre, d.calibre ? "Calibre is installed: every e-book format works." : "Calibre is not installed: only EPUB, text and JSON e-books can be made. Install it from calibre-ebook.com now."],
+      [d.second_copy, d.second_copy ? "A second copy is kept" + (d.second_copy_last ? ", last brought up to date " + new Date(d.second_copy_last * 1000).toLocaleString() : "") + "."
+        : "No second copy: if the drive fails, the library is gone. Set one up below."],
+    ];
+    var list = document.getElementById("deploy-list");
+    list.innerHTML = "";
+    rows.forEach(function (r) {
+      var li = document.createElement("li");
+      li.textContent = (r[0] ? "✓ " : "✗ ") + r[1];
+      if (!r[0]) li.className = "log-err";
+      list.appendChild(li);
+    });
+  }
+  function loadDeploy() {
+    api("/admin/deployment", { method: "GET" }).then(showDeploy).catch(function () {});
+  }
+  document.getElementById("deploy-check").addEventListener("click", function () { if (requireAuth()) loadDeploy(); });
+  document.getElementById("offline-on").addEventListener("change", function () {
+    var box = this;
+    if (!requireAuth()) { box.checked = !box.checked; return; }
+    api("/admin/offline", { method: "PUT", body: JSON.stringify({ on: box.checked }) })
+      .then(function (r) { box.checked = !!r.on; log(r.on ? "Offline mode is on." : "Offline mode is off: the app may use the internet again.", "log-info"); })
+      .catch(function (e) { box.checked = !box.checked; log("Could not change offline mode: " + e.message, "log-err"); });
+  });
 
   // ---- Second copy on another drive ----
   var mirrorTimer = null;
