@@ -871,6 +871,29 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <p class="muted" id="takein-text" aria-live="polite"></p>
 
     </details>
+    <details class="fold" id="fold-swap">
+      <summary>Swap with a USB stick</summary>
+    <p class="hint">A stick passed from laptop to laptop carries titles round the unit. Swapping
+      takes in what the stick has that you don't, then leaves on it what it lacks (your favourites
+      and best rated first) until it is nearly full, and your ratings with them: the next laptop
+      sees who liked what. Adult titles go on the stick only when ticked below.</p>
+    <label for="swap-folder">The stick</label>
+    <div class="row">
+      <input id="swap-folder" type="text" placeholder="e.g. E:\\" />
+      <button type="button" class="secondary browse" data-for="swap-folder" style="margin-top:0">Browse…</button>
+    </div>
+    <label for="swap-name">Your name, shown with your ratings</label>
+    <div class="row">
+      <input id="swap-name" type="text" maxlength="40" placeholder="e.g. Cpl Ramos" />
+    </div>
+    <label class="check"><input type="checkbox" id="swap-adult" /> Leave adult titles on the stick too</label>
+    <div class="row">
+      <button id="swap-go" class="secondary" style="margin-top:0">Swap</button>
+      <button id="swap-stop" class="secondary hidden" style="margin-top:0">Stop</button>
+    </div>
+    <p class="muted" id="swap-text" aria-live="polite"></p>
+
+    </details>
     <details class="fold" id="fold-mirror" open>
       <summary>Second copy on another drive</summary>
     <p class="hint">Keeps a full copy of the library in a folder on another drive, brought up to
@@ -1160,7 +1183,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
     if (name === "zip" && token()) loadZipTitles();
-    if (name === "library" && token()) { loadMove(); loadPlaces(); loadBooks(); loadMirror(); loadTakeIn(); }
+    if (name === "library" && token()) { loadMove(); loadPlaces(); loadBooks(); loadMirror(); loadTakeIn(); loadSwap(); }
     if (name === "space" && token()) { loadStorage(); loadWebp(); }
     if (name === "offline" && token()) { loadDeploy(); loadDevices(); }
   }
@@ -2943,6 +2966,41 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (s.running && !takeInTimer) takeInTimer = setInterval(loadTakeIn, 2000);
     if (!s.running && takeInTimer) { clearInterval(takeInTimer); takeInTimer = null; }
   }
+  var swapTimer = null;
+  function showSwap(s) {
+    var text = "";
+    if (s.folder) {
+      var done = s.picked_up + " title(s) taken off the stick, " + s.dropped_off + " left on it";
+      text = s.running ? (s.phase === "leaving titles" ? "Leaving titles on the stick: " : "Taking titles off the stick: ") +
+          done + " (" + fmtSize(s.bytes || 0) + " so far)…"
+        : "Swapped: " + done + "." +
+          (s.no_room ? " " + s.no_room + " did not fit." : "") +
+          (s.unplugged ? " " + s.unplugged + " are on your book drive, not plugged in." : "") +
+          (s.failed ? " " + s.failed + " could not be copied." : "") +
+          (s.error ? " " + s.error : "");
+    }
+    document.getElementById("swap-text").textContent = text;
+    document.getElementById("swap-stop").classList.toggle("hidden", !s.running);
+    document.getElementById("swap-go").disabled = !!s.running;
+    if (s.running && !swapTimer) swapTimer = setInterval(loadSwap, 2000);
+    if (!s.running && swapTimer) { clearInterval(swapTimer); swapTimer = null; }
+  }
+  function loadSwap() {
+    try { document.getElementById("swap-name").value = document.getElementById("swap-name").value || localStorage.getItem("lncrawl_swap_name") || ""; } catch (e) {}
+    api("/admin/swap", { method: "GET" }).then(showSwap).catch(function () {});
+  }
+  document.getElementById("swap-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var folder = document.getElementById("swap-folder").value.trim(), name = document.getElementById("swap-name").value.trim();
+    if (!folder) { log("Choose the stick first.", "log-err"); return; }
+    if (!name) { log("Put your name: it shows with your ratings on the other laptops.", "log-err"); return; }
+    try { localStorage.setItem("lncrawl_swap_name", name); } catch (e) {}
+    api("/admin/swap", { method: "POST", body: JSON.stringify({ folder: folder, name: name, adult: document.getElementById("swap-adult").checked }) })
+      .then(showSwap).catch(function (e) { log("Could not swap: " + e.message, "log-err"); });
+  });
+  document.getElementById("swap-stop").addEventListener("click", function () {
+    api("/admin/swap", { method: "DELETE" }).then(showSwap).catch(function () {});
+  });
   function loadTakeIn() {
     api("/admin/take-in", { method: "GET" }).then(showTakeIn).catch(function () {});
   }

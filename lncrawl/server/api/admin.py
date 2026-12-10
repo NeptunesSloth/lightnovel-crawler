@@ -922,6 +922,36 @@ def deployment_check(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     }
 
 
+@router.get("/swap", summary="How the swap with a USB stick is going")
+def swap_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import swap
+
+    return swap.status()
+
+
+@router.post("/swap", summary="Swap titles and ratings with a USB stick")
+def swap_start(
+    folder: str = Body(),
+    name: str = Body(),
+    adult: bool = Body(default=False),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import swap
+
+    try:
+        return swap.start(folder, name, adult, user.extra or {})
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.delete("/swap", summary="Stop the swap (what was copied stays)")
+def swap_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import swap
+
+    swap.stop()
+    return swap.status()
+
+
 @router.get("/take-in", summary="How taking in another library's titles is going")
 def take_in_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import library_merge

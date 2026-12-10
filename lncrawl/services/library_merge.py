@@ -18,7 +18,7 @@ import re
 import shutil
 import sqlite3
 import threading
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 import unicodedata
 
 from sqlalchemy.orm import make_transient
@@ -66,10 +66,6 @@ def _their_database(folder: Path) -> Path:
 
 def _open_copy(database: Path, work: Path) -> Any:
     """A copy of their database at this app's version (theirs is only read)."""
-    from alembic import command
-    from alembic.config import Config
-    from alembic.util.exc import CommandError
-
     work.mkdir(parents=True, exist_ok=True)
     copy = work / DATABASE
     source = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
@@ -81,7 +77,15 @@ def _open_copy(database: Path, work: Path) -> Any:
             target.close()
     finally:
         source.close()
-    engine = sq.create_engine(f"sqlite:///{copy.as_posix()}")
+    return upgraded(sq.create_engine(f"sqlite:///{copy.as_posix()}"))
+
+
+def upgraded(engine: Any) -> Any:
+    """``engine``'s library database brought up to this app's version (made if empty)."""
+    from alembic import command
+    from alembic.config import Config
+    from alembic.util.exc import CommandError
+
     config = Config()
     migrations = Path(__file__).parent.parent / "migrations"
     config.set_main_option("script_location", migrations.as_posix())
@@ -101,13 +105,19 @@ def plan(theirs: Any) -> Tuple[List[Novel], int]:
     """Their titles that are not here, and how many are here already."""
     with ctx.db.session() as mine:
         rows = mine.exec(sq.select(Novel.id, Novel.url, Novel.title, Novel.manga)).all()
+    with sq.Session(theirs) as session:
+        found = list(session.exec(sq.select(Novel)).all())
+    return missing(found, rows)
+
+
+def missing(found: List[Novel], rows: Sequence[Any]) -> Tuple[List[Novel], int]:
+    """Of ``found``, the titles not among ``rows`` (id, url, title, manga) by id, address
+    or name and kind; and how many of them are there already."""
     ids: Set[str] = {row[0] for row in rows}
     urls: Set[str] = {row[1] for row in rows}
     names = {_key(row[2], row[3]) for row in rows}
     names.discard(("", False))  # a title of no letters at all matches nothing by name
     names.discard(("", True))
-    with sq.Session(theirs) as session:
-        found = list(session.exec(sq.select(Novel)).all())
     new: List[Novel] = []
     for novel in found:
         here = novel.id in ids or novel.url in urls or _key(novel.title, novel.manga) in names
@@ -130,10 +140,16 @@ def _their_book_drive(their_root: Path) -> Tuple[Optional[Path], Set[str]]:
     return Path(config["folder"]), {str(item) for item in config.get("novels") or []}
 
 
-def take(novel: Novel, theirs: Any, their_root: Path) -> None:
+def take(
+    novel: Novel,
+    theirs: Any,
+    their_root: Path,
+    counted: Optional[Callable[[int, int], None]] = None,
+    stop: Optional[threading.Event] = None,
+) -> None:
     """Copy one title's files, then its rows (so it never shows without them)."""
 
-    def counted(files: int, size: int) -> None:
+    def tally(files: int, size: int) -> None:
         with _lock:
             _state["bytes"] = _state.get("bytes", 0) + size
 
@@ -147,17 +163,23 @@ def take(novel: Novel, theirs: Any, their_root: Path) -> None:
     target = Path(ctx.config.app.app_dir) / "novels" / novel.id
     for source in sources:
         if source.is_dir():
-            copy_tree(source, target, ("artifacts",), counted, _stop)
+            copy_tree(source, target, ("artifacts",), counted or tally, stop or _stop)
     with sq.Session(theirs) as session:
-        rows: List[Any] = [session.get(Novel, novel.id)]
-        for table in PARTS:
-            rows.extend(session.exec(sq.select(table).where(table.novel_id == novel.id)).all())
-        for row in rows:
-            session.expunge(row)
-            make_transient(row)
+        rows = title_rows(session, novel.id)
     with ctx.db.session() as mine:
         mine.add_all(rows)
         mine.commit()
+
+
+def title_rows(session: Any, novel_id: str) -> List[Any]:
+    """A title's rows in ``session``, let go of it, to be added to another database."""
+    rows: List[Any] = [session.get(Novel, novel_id)]
+    for table in PARTS:
+        rows.extend(session.exec(sq.select(table).where(table.novel_id == novel_id)).all())
+    for row in rows:
+        session.expunge(row)
+        make_transient(row)
+    return rows
 
 
 def _run(folder: Path) -> None:

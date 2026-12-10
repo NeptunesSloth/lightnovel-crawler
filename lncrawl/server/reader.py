@@ -1785,6 +1785,14 @@ _READER_HTML = """<!DOCTYPE html>
     homeRow(box, "New since you last read", fresh);
     var added = all.slice().sort(function (a, b) { return (b.created_at || 0) - (a.created_at || 0); }).slice(0, ROW).map(function (n) { return homeItem(n); });
     homeRow(box, "Recently added", added);
+    // rated 4 or 5 by someone whose stick came round, and not started here yet
+    function liked(n) {
+      var by = (n.extra && n.extra.passed_along) || {}, k = Object.keys(by);
+      return k.length ? k.reduce(function (t, x) { return t + (by[x] | 0); }, 0) / k.length : 0;
+    }
+    var passed = all.filter(function (n) { return liked(n) >= 4 && !posOf(n.id); });
+    passed.sort(function (a, b) { return liked(b) - liked(a); });
+    homeRow(box, "Liked by others", passed.slice(0, ROW).map(function (n) { return homeItem(n); }));
     homeRow(box, "Collections", collections(all).slice(0, ROW).map(collectionItem));
     ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel"].forEach(function (k) {
       var items = all.filter(function (n) { return mediaType(n) === k; });
@@ -3491,11 +3499,18 @@ _READER_HTML = """<!DOCTYPE html>
       if (current.novel && current.novel.id === novelId) els["repair-status"].textContent = error.message;
     }).finally(function () { btn.disabled = false; });
   });
+  // who else liked it, from a swap stick that went round the unit
+  function passedAlong(n) {
+    var by = (n && n.extra && n.extra.passed_along) || {};
+    var names = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
+    return names.length ? "Passed along: " + names.map(function (k) { return k + " " + "★".repeat(Math.max(0, Math.min(5, by[k] | 0))); }).join(", ") : "";
+  }
   function renderNovelHeader(novel) {
     els["novel-title"].textContent = novel.title || "Untitled";
     var cnt = novel.chapter_count || 0, word = isVideo(novel) ? "episode" : "chapter";
     els["novel-meta"].textContent = [novel.authors || "", isMovie(novel) && cnt <= 1 ? "Movie" : cnt + " " + word + (cnt === 1 ? "" : "s"), novel.domain || "",
-      rankOf(novel) !== Infinity ? "#" + novel.extra.rank + " on " + (novel.domain || "its site") : ""]
+      rankOf(novel) !== Infinity ? "#" + novel.extra.rank + " on " + (novel.domain || "its site") : "",
+      passedAlong(novel)]
       .filter(Boolean).join("  ·  ");
 
     var cover = els["novel-cover"];
