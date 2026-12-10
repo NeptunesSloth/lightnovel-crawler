@@ -207,6 +207,8 @@ _READER_HTML = """<!DOCTYPE html>
   .video-box { position: relative; }
   .skip-intro { position: absolute; right: 14px; bottom: 64px; margin: 0; padding: 8px 16px;
     background: rgba(20, 20, 20, .82); color: #fff; border: 1px solid rgba(255, 255, 255, .5); border-radius: 6px; }
+  .season-head { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; font-weight: 600; }
+  .season-head img { width: 46px; height: 68px; object-fit: cover; border-radius: 4px; }
   .shelf { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 18px; }
   .shelf .mini { flex: 0 0 116px; cursor: pointer; }
   .shelf .mini img { width: 116px; height: 174px; border-radius: 8px; box-shadow: 0 10px 22px -12px var(--shade); }
@@ -628,6 +630,7 @@ _READER_HTML = """<!DOCTYPE html>
       <button id="shelf-btn" class="secondary" title="Put this novel on your shelves">📚 Shelves</button>
       <button id="ebook-btn" class="secondary" title="Save this novel as an e-book file on this device, to read in any e-book app without a connection">📱 Download e-book</button>
       <button id="offline-btn" class="secondary" title="Keep chapters on this device to read without a connection">⬇ Save for offline</button>
+      <button id="names-btn" class="secondary hidden" title="Name the episodes and get season posters from TVmaze (needs a connection)">🏷 Get episode names</button>
       <button id="fix-btn" class="secondary" title="Wrong film, show or poster? Change the name, year, kind or poster">✎ Fix details</button>
       <span id="offline-msg" class="muted"></span>
     </div>
@@ -3591,6 +3594,8 @@ _READER_HTML = """<!DOCTYPE html>
     els["repair-status"].textContent = repairJobs[novel.id] ? "Repair in progress…" : "";
     els["repair-download"].classList.toggle("hidden", !repairedArtifacts[novel.id]);
     els["getch-btn"].classList.toggle("hidden", !detailsOnly(novel));
+    byId("names-btn").classList.toggle("hidden", !anime || isMovie(novel));
+    els["offline-msg"].textContent = "";
     els["getch-btn"].disabled = false;
     var unit = anime ? "episode" : "chapter", thing = isMovie(novel) ? "film" : anime ? "show" : novel.manga ? "comic" : "novel";
     els["getch-btn"].textContent = "⬇ Download all " + unit + "s";
@@ -3635,11 +3640,46 @@ _READER_HTML = """<!DOCTYPE html>
     els["deep-btn"].classList.add("hidden");
     els["heal-msg"].classList.add("hidden");
     show("view-novel");
-    loadChapters();
+    loadShow(novel);
   }
+  function seasonHead(vols, id) {
+    var v = vols.filter(function (x) { return x.id === id; })[0] || {};
+    var head = document.createElement("div"); head.className = "season-head";
+    if (v.serial) {
+      var img = document.createElement("img"); img.alt = ""; img.loading = "lazy";
+      img.onerror = function () { img.remove(); };
+      img.src = "/static/novels/" + encodeURIComponent(current.novel.id) + "/seasons/" + v.serial + ".jpg?token=" + encodeURIComponent(token());
+      head.appendChild(img);
+    }
+    var t = document.createElement("span"); t.textContent = v.title || (v.serial ? "Season " + v.serial : "Specials");
+    head.appendChild(t);
+    return head;
+  }
+  function loadShow(novel) {
+    // a show's seasons are known before its episodes are listed, for the headings
+    var mine = current;
+    current.volumes = null;
+    if (!isVideo(novel) || isMovie(novel)) return loadChapters();
+    api("/novel/" + novel.id + "/volumes").then(function (v) { mine.volumes = v || []; })
+      .catch(function () { mine.volumes = []; })
+      .then(function () { if (current === mine) loadChapters(); });
+  }
+  byId("names-btn").addEventListener("click", function () {
+    var btn = this, mine = current;
+    btn.disabled = true; els["offline-msg"].textContent = "Looking up episode names…";
+    api("/novel/" + mine.novel.id + "/episode-names", { method: "POST" }).then(function (r) {
+      els["offline-msg"].textContent = "Named " + r.named + " episode" + (r.named === 1 ? "" : "s") + (r.posters ? ", " + r.posters + " season poster" + (r.posters === 1 ? "" : "s") : "") + ".";
+      if (current !== mine) return;
+      current.chapters = []; current.offset = 0; current.listFrom = 0; els["chap-list"].innerHTML = "";
+      loadShow(mine.novel);
+    }).catch(function (e) { els["offline-msg"].textContent = e.message; })
+      .then(function () { btn.disabled = false; });
+  });
   function loadChapters() {
     api("/novel/" + current.novel.id + "/chapters?limit=100&offset=" + current.offset).then(function (res) {
       var items = (res && res.items) || [];
+      var vols = current.volumes || [];
+      var lastVol = current.chapters.length ? current.chapters[current.chapters.length - 1].volume_id : undefined;
       current.chapters = current.chapters.concat(items);
       var gaps = false;
       // built off-document and added in one go: one layout for the batch, and
@@ -3647,6 +3687,8 @@ _READER_HTML = """<!DOCTYPE html>
       var here = posOf(current.novel.id);
       var frag = document.createDocumentFragment();
       items.forEach(function (ch) {
+        // a show of more than one season: a heading with its poster where each begins
+        if (vols.length > 1 && ch.volume_id !== lastVol) { lastVol = ch.volume_id; frag.appendChild(seasonHead(vols, ch.volume_id)); }
         var row = document.createElement("div");
         row.className = "chap" + (ch.is_available ? "" : " unavail");
         var n = document.createElement("span"); n.className = "n"; n.textContent = "#" + ch.serial;
