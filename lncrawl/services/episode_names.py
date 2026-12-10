@@ -45,7 +45,7 @@ def _show(title: str, signal: Optional[Event]) -> Optional[Dict[str, Any]]:
     found = _get_json(f"{API}/search/shows?q={quote(name)}", signal) or []
     shows = [hit.get("show") or {} for hit in found]
     same = [s for s in shows if _words(str(s.get("name") or "")) == _words(name)]
-    shows = same or shows
+    shows = same  # a different show by a like name would name every episode wrongly
     if year:
         dated = [s for s in shows if str(s.get("premiered") or "").startswith(year)]
         shows = dated or shows

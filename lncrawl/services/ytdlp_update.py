@@ -83,7 +83,11 @@ def use_newest(folder: Optional[Path] = None) -> None:
             wheels = _wheels(folder or _folder())
         except Exception:
             return
+        built_in = _built_in_version()
         for wheel in wheels:
+            name = _RE_WHEEL.match(wheel.name)
+            if built_in and name and _version(name.group(1)) <= _version(built_in):
+                return  # the app was updated since: the one built in is as new
             finder = _FromWheel(wheel)
             sys.meta_path.insert(0, finder)
             try:
@@ -111,7 +115,18 @@ def _runs_here(requires: str) -> bool:
         return True  # cannot tell: fetched, and set aside at the next start if it fails
 
 
+def _built_in_version() -> str:
+    """The version of the yt-dlp the app came with, read without importing it."""
+    try:
+        from importlib.metadata import version
+
+        return version("yt_dlp")
+    except Exception:
+        return ""  # not known (a build without its metadata): any download is taken as newer
+
+
 def current_version() -> str:
+    use_newest()  # the one in use: a download newer than the built-in one, if there is one
     try:
         import yt_dlp.version
 

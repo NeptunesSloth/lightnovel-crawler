@@ -18,7 +18,7 @@ import sqlmodel as sq
 from ..context import ctx
 from ..core.crawler import is_stand_in_cover
 from ..dao import Novel
-from . import posters
+from . import novel_fix, posters
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,9 @@ def _stand_ins() -> Found:
     """
     with ctx.db.session() as sess:
         novels = [
-            (n.id, n.title, n.url, n.cover_url or "", n.tags) for n in sess.exec(sq.select(Novel))
+            (n.id, n.title, n.url, n.cover_url or "", n.tags)
+            for n in sess.exec(sq.select(Novel))
+            if not novel_fix.has_own_cover(n)  # picked by hand: never replaced
         ]
     books = getattr(ctx, "books", None)
     found: List[Tuple[str, str, str, str]] = []

@@ -41,15 +41,17 @@ def locked_for(user_id: str) -> int:
 
 def check(user_id: str, saved: Any, pin: str) -> bool:
     """Whether ``pin`` is the saved one, counting a wrong one against the user."""
-    if locked_for(user_id):
-        return False
-    ok = matches(saved, pin)
+    now = time.monotonic()
     with _lock:
-        if ok:
+        count, at = _wrong.get(user_id, (0, 0.0))
+        if now - at > LOCKED_FOR:
+            count = 0
+        if count >= TRIES:
+            return False
+        # counted before the slow check: tries sent at once cannot get past the limit
+        _wrong[user_id] = (count + 1, now)
+    ok = matches(saved, pin)
+    if ok:
+        with _lock:
             _wrong.pop(user_id, None)
-        else:
-            count, at = _wrong.get(user_id, (0, 0.0))
-            if time.monotonic() - at > LOCKED_FOR:
-                count = 0
-            _wrong[user_id] = (count + 1, time.monotonic())
     return ok

@@ -26,7 +26,10 @@ class SecondCopyTests(unittest.TestCase):
         db.execute("insert into novels values ('A')")
         db.commit()
         self.addCleanup(db.close)
-        fake = SimpleNamespace(config=SimpleNamespace(app=SimpleNamespace(app_dir=self.library)))
+        fake = SimpleNamespace(
+            config=SimpleNamespace(app=SimpleNamespace(app_dir=self.library)),
+            books=SimpleNamespace(status=lambda: {"configured": False}),
+        )
         stack = patch.object(mirror, "ctx", fake)
         stack.start()
         self.addCleanup(stack.stop)
@@ -70,6 +73,26 @@ class SecondCopyTests(unittest.TestCase):
         self.assertIn("2.txt", done["unreadable"][0])
         self.assertTrue((self.copy / "novels" / "a" / "1.txt").is_file())  # the rest is copied
         self.notify.assert_called_once()
+
+    def split(self, plugged: bool) -> Path:
+        drive = self.library.parent / "book drive"
+        (drive / "novels" / "b").mkdir(parents=True)
+        (drive / "novels" / "b" / "000001.zst").write_text("chapter")
+        status = {"configured": True, "plugged": plugged, "folder": str(drive), "on_drive": ["b"]}
+        mirror.ctx.books = SimpleNamespace(status=lambda: status)
+        return drive
+
+    def test_books_on_the_book_drive_are_in_the_copy(self) -> None:
+        self.split(plugged=True)
+        done = self.run_copy()
+        self.assertEqual((self.copy / "novels" / "b" / "000001.zst").read_text(), "chapter")
+        self.assertEqual(done["books_left_out"], 0)
+
+    def test_books_left_out_with_the_book_drive_unplugged_are_told(self) -> None:
+        self.split(plugged=False)
+        done = self.run_copy()
+        self.assertFalse((self.copy / "novels" / "b").exists())
+        self.assertEqual(done["books_left_out"], 1)
 
     def test_the_copy_goes_outside_the_library(self) -> None:
         with self.assertRaises(ValueError):

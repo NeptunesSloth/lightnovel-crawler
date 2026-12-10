@@ -71,7 +71,9 @@ def fix(
     if picture is None and find_poster:
         from . import posters
 
-        show = (fixed.get("kind") or "") != "movie"
+        # a kind not changed here is the one its tags say (an anime film is a film)
+        film = "movie" in {str(tag).lower() for tag in novel.tags or []}
+        show = fixed["kind"] != "movie" if fixed.get("kind") else not film
         picture = posters.fetch(fixed.get("title") or novel.title, show, signal)
         if not picture:
             raise ValueError("No poster was found under that name and year")

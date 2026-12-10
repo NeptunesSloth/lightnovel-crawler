@@ -366,6 +366,8 @@ def name_episodes(novel_id: str = Path(), user: User = Security(ensure_admin)) -
 
     try:
         return episode_names.add(novel_id)
+    except ServerError:
+        raise  # no such title
     except ValueError as error:
         raise ServerError(404, str(error)) from error
     except Exception as error:

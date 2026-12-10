@@ -11,13 +11,15 @@ The other library is only read. Its database is copied first and that copy is
 brought up to this app's version, so a library made by an older version works.
 """
 
+import json
 import logging
 from pathlib import Path
 import re
 import shutil
 import sqlite3
 import threading
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+import unicodedata
 
 from sqlalchemy.orm import make_transient
 import sqlmodel as sq
@@ -32,7 +34,7 @@ from ..dao import (
     Volume,
     VolumeTranslation,
 )
-from ..relocation import DATABASE, MoveStopped, copy_tree
+from ..relocation import BOOKS, DATABASE, MoveStopped, copy_tree
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,9 @@ _state: Dict[str, Any] = {"running": False}
 
 
 def _key(title: str, manga: bool) -> Tuple[str, bool]:
-    return re.sub(r"[^0-9a-z]+", "", (title or "").lower()), bool(manga)
+    """A title by its letters and digits in any script: "全职高手" is not "斗破苍穹"."""
+    text = unicodedata.normalize("NFKC", title or "").casefold()
+    return re.sub(r"[\W_]+", "", text), bool(manga)
 
 
 def _their_database(folder: Path) -> Path:
@@ -100,6 +104,8 @@ def plan(theirs: Any) -> Tuple[List[Novel], int]:
     ids: Set[str] = {row[0] for row in rows}
     urls: Set[str] = {row[1] for row in rows}
     names = {_key(row[2], row[3]) for row in rows}
+    names.discard(("", False))  # a title of no letters at all matches nothing by name
+    names.discard(("", True))
     with sq.Session(theirs) as session:
         found = list(session.exec(sq.select(Novel)).all())
     new: List[Novel] = []
@@ -108,7 +114,20 @@ def plan(theirs: Any) -> Tuple[List[Novel], int]:
         if not here:
             new.append(novel)
             names.add(_key(novel.title, novel.manga))  # the same title twice there: once here
+            names.discard(("", False))
+            names.discard(("", True))
     return new, len(found) - len(new)
+
+
+def _their_book_drive(their_root: Path) -> Tuple[Optional[Path], Set[str]]:
+    """Where their library keeps its books when split, and which titles are there."""
+    try:
+        config = json.loads((their_root / BOOKS).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, set()
+    if not isinstance(config, dict) or not config.get("folder"):
+        return None, set()
+    return Path(config["folder"]), {str(item) for item in config.get("novels") or []}
 
 
 def take(novel: Novel, theirs: Any, their_root: Path) -> None:
@@ -118,10 +137,17 @@ def take(novel: Novel, theirs: Any, their_root: Path) -> None:
         with _lock:
             _state["bytes"] = _state.get("bytes", 0) + size
 
-    source = their_root / "novels" / novel.id
+    sources = [their_root / "novels" / novel.id]
+    drive, on_drive = _their_book_drive(their_root)
+    if drive is not None and novel.id in on_drive:
+        # split: only its cover is in their library, its books on their book drive
+        sources.append(drive / "novels" / novel.id)
+        if not sources[-1].is_dir():
+            raise ValueError(f"its books are on that library's book drive ({drive}): plug it in")
     target = Path(ctx.config.app.app_dir) / "novels" / novel.id
-    if source.is_dir():
-        copy_tree(source, target, ("artifacts",), counted, _stop)
+    for source in sources:
+        if source.is_dir():
+            copy_tree(source, target, ("artifacts",), counted, _stop)
     with sq.Session(theirs) as session:
         rows: List[Any] = [session.get(Novel, novel.id)]
         for table in PARTS:
@@ -179,13 +205,14 @@ def start(folder: str) -> Dict[str, Any]:
         _state.update(
             running=True, folder=str(path), total=0, already=0, added=0, failed=0, bytes=0, error=""
         )
-    _stop.clear()
+        _stop.clear()  # under the lock: a stop just after this is not lost
     threading.Thread(target=_run, args=(path,), daemon=True, name="take-in").start()
     return status()
 
 
 def stop() -> None:
-    _stop.set()
+    with _lock:
+        _stop.set()
 
 
 def status() -> Dict[str, Any]:

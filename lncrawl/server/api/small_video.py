@@ -5,6 +5,7 @@ address, as for the library's own files.
 """
 
 from pathlib import Path
+import subprocess
 from typing import Dict
 from urllib.parse import quote
 
@@ -40,7 +41,7 @@ def small_playlist(novel_id: str, serial: int, token: str = Query(default="")) -
     video = _video(novel_id, serial, token)
     try:
         text = small_video.playlist(video, f"piece/{{n}}.ts?token={quote(token)}")
-    except (RuntimeError, OSError) as error:
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:  # a timeout too
         raise ServerError(500, str(error)) from error
     return Response(text, media_type="application/vnd.apple.mpegurl")
 
@@ -52,7 +53,7 @@ def small_piece(
     video = _video(novel_id, serial, token)
     try:
         data = small_video.piece(video, number)
-    except (RuntimeError, OSError) as error:
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:  # a timeout too
         raise ServerError(500, str(error)) from error
     return Response(
         data, media_type="video/mp2t", headers={"Cache-Control": "private, max-age=3600"}

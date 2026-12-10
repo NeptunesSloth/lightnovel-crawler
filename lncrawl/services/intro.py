@@ -121,9 +121,14 @@ def find(folder: Path, videos: Dict[int, Path], serial: int) -> Intro:
     """
     with _lock:
         kept = _kept(folder)
-    if str(serial) in kept:
-        found = kept[str(serial)]
-        return (found[0], found[1]) if found else None
+    found = kept.get(str(serial), False)
+    if found is None:
+        return None  # heard before: no intro
+    if isinstance(found, list) and len(found) == 2:
+        try:
+            return float(found[0]), float(found[1])
+        except (TypeError, ValueError):
+            pass  # spoilt by hand: heard again
     numbers = sorted(videos)
     if serial not in videos or len(numbers) < 2:
         return None

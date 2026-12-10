@@ -2869,7 +2869,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       [d.ffmpeg, d.ffmpeg ? "Videos can be converted and shrunk." : "ffmpeg is missing: videos that need converting will not play."],
       [d.calibre, d.calibre ? "Calibre is installed: every e-book format works." : "Calibre is not installed: only EPUB, text and JSON e-books can be made. Install it from calibre-ebook.com now."],
       [d.second_copy, d.second_copy ? "A second copy is kept" + (d.second_copy_last ? ", last brought up to date " + new Date(d.second_copy_last * 1000).toLocaleString() : "") + "."
-        : "No second copy: if the drive fails, the library is gone. Set one up below."],
+        : "No second copy: if the drive fails, the library is gone. Set one up in Library and drives."],
     ];
     var list = document.getElementById("deploy-list");
     list.innerHTML = "";
@@ -2966,6 +2966,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       : s.last ? "Up to date as of " + new Date(s.last * 1000).toLocaleString() + " (" + fmtSize(s.last_size || 0) + " copied that time)."
       : "Not copied yet: press Copy now, or it starts by itself within the hour.";
     if (s.error) text += " Last try failed: " + s.error;
+    if (s.books_left_out && !s.running) text += " " + s.books_left_out + " title(s) on the book drive are not in it: plug that drive in and press Copy now.";
     document.getElementById("mirror-text").textContent = text;
     var warn = document.getElementById("mirror-warn");
     warn.classList.toggle("hidden", !s.unreadable_count);

@@ -1436,7 +1436,11 @@ _READER_HTML = """<!DOCTYPE html>
   // devices), and Clear filters leaves it on.
   // With a PIN set they are hidden whatever the setting, until the PIN is
   // entered; then shown in this tab only, until it is closed or Hide is ticked.
-  var nsfwPin = false, PIN_OPEN = "lncrawl_reader_nsfw_open";
+  var PIN_OPEN = "lncrawl_reader_nsfw_open", PIN_SET = "lncrawl_reader_nsfw_pin";
+  // what the server last said, until it answers again: opened offline, adult titles stay hidden
+  // never told on this device: taken as set until the server says, so nothing shows by mistake
+  var nsfwPin = (function () { try { return localStorage.getItem(PIN_SET) !== ""; } catch (e) { return true; } })();
+  function pinIsSet(set) { nsfwPin = !!set; try { localStorage.setItem(PIN_SET, nsfwPin ? "1" : ""); } catch (e) {} }
   function pinOpen() { try { return sessionStorage.getItem(PIN_OPEN) === "1"; } catch (e) { return false; } }
   function setPinOpen(open) { try { open ? sessionStorage.setItem(PIN_OPEN, "1") : sessionStorage.removeItem(PIN_OPEN); } catch (e) {} }
   function hideNSFW() { return nsfwPin ? !pinOpen() : (prefs || loadPrefs()).nsfw === "hide"; }
@@ -1578,22 +1582,33 @@ _READER_HTML = """<!DOCTYPE html>
   // and each shelf, a collection made by hand.
   function seriesName(title) {
     var head = String(title || "").replace(/\\s*\\((19|20)\\d\\d\\)\\s*$/, "").split(/: | - | – /)[0].trim();
-    return { head: head, bare: head.replace(/\\s+(\\d{1,2}|[IVX]{1,4}|part \\d+)$/i, "") };
+    return { head: head, bare: head.replace(/\\s+(part\\s+)?(\\d{1,2}|[IVX]{1,4})$/i, "") };
   }
   function collections(all) {
     var groups = {}, order = [];
-    var heads = {};
-    all.forEach(function (n) { heads[seriesName(n.title).head.toLowerCase()] = true; });
+    var heads = {}, numbered = {};
     all.forEach(function (n) {
       var sn = seriesName(n.title);
-      // "Toy Story 2" joins "Toy Story" only when that is a title too ("Ben 10" stays whole)
-      var name = sn.bare !== sn.head && heads[sn.bare.toLowerCase()] ? sn.bare : sn.head;
+      heads[sn.head.toLowerCase()] = true;
+      if (sn.bare !== sn.head) (numbered[sn.bare.toLowerCase()] = numbered[sn.bare.toLowerCase()] || {})[sn.head.toLowerCase()] = true;
+    });
+    all.forEach(function (n) {
+      var sn = seriesName(n.title);
+      // "Toy Story 2" joins "Toy Story" when that is a title too, or another number is
+      // ("Ben 10" alone stays whole)
+      var bare = sn.bare.toLowerCase();
+      var name = sn.bare !== sn.head && (heads[bare] || Object.keys(numbered[bare] || {}).length > 1) ? sn.bare : sn.head;
       var key = name.toLowerCase();
-      if (!key) return;
+      if (key.length < 3) return;  // "Re: Zero" and "Re: Monster" are no series called "Re"
       if (!groups[key]) { groups[key] = { name: name, items: [] }; order.push(key); }
       groups[key].items.push(n);
     });
-    var found = order.map(function (k) { return groups[k]; }).filter(function (g) { return g.items.length > 1; });
+    var found = order.map(function (k) { return groups[k]; }).filter(function (g) {
+      // two copies of one title are a duplicate to merge, not a series
+      var titles = {};
+      g.items.forEach(function (n) { titles[String(n.title || "").toLowerCase().replace(/\\s+/g, " ").trim()] = true; });
+      return Object.keys(titles).length > 1;
+    });
     found.sort(function (a, b) { return b.items.length - a.items.length || a.name.localeCompare(b.name); });
     var byId = {}; all.forEach(function (n) { byId[n.id] = n; });
     var shelves = orderedShelves().map(function (sh) {
@@ -2491,12 +2506,12 @@ _READER_HTML = """<!DOCTYPE html>
     if (pin === null) return;
     api("/settings/nsfw-pin", { method: "PUT", body: JSON.stringify({ pin: pin, old_pin: old }) })
       .then(function (r) {
-        nsfwPin = !!r.set; setPinOpen(false); nsfwChanged();
+        pinIsSet(r.set); setPinOpen(false); nsfwChanged();
         alert(nsfwPin ? "PIN set: adult titles are hidden until it is entered." : "PIN removed.");
       })
       .catch(function (e) { alert(e.message); });
   });
-  api("/settings/nsfw-pin").then(function (r) { nsfwPin = !!(r && r.set); nsfwChanged(); }).catch(function () {});
+  api("/settings/nsfw-pin").then(function (r) { pinIsSet(r && r.set); nsfwChanged(); }).catch(function () {});
   els["lib-len"].addEventListener("change", function () {
     els["lib-len-custom"].classList.toggle("hidden", this.value !== "custom");
     renderLibrary();
@@ -3533,6 +3548,8 @@ _READER_HTML = """<!DOCTYPE html>
     byId("fix-kind-row").classList.toggle("hidden", !video);
     byId("fix-poster").classList.toggle("hidden", !video);
     if (video) byId("fix-kind").value = isMovie(novel) ? "movie" : mediaType(novel) === "anime" ? "anime" : "tv";
+    // sent only when changed: an anime film shows as Movie here, and keeps its Anime tag
+    byId("fix-kind").dataset.was = byId("fix-kind").value;
     byId("fix-msg").textContent = "";
     byId("fix-box").classList.remove("hidden");
     byId("fix-name").focus();
@@ -3543,7 +3560,12 @@ _READER_HTML = """<!DOCTYPE html>
       (list || []).forEach(function (x) { if (x.id === n.id) Object.assign(x, n); });
     });
     delete coverCache[n.id];
-    if (current.novel && current.novel.id === n.id) { Object.assign(current.novel, n); renderNovelHeader(current.novel); }
+    if (current.novel && current.novel.id === n.id) {
+      var was = mediaType(current.novel) + isMovie(current.novel);
+      Object.assign(current.novel, n);
+      // a show made a film (or back): its buttons and words change, so the page is made again
+      if (was !== mediaType(n) + isMovie(n)) openNovel(current.novel); else renderNovelHeader(current.novel);
+    }
     byId("fix-msg").textContent = "Saved.";
   }
   function fixSend(path, opts) {
@@ -3561,11 +3583,12 @@ _READER_HTML = """<!DOCTYPE html>
   byId("fix-save").addEventListener("click", function () {
     if (!byId("fix-name").value.trim()) { byId("fix-msg").textContent = "A title needs a name."; return; }
     var body = { title: fixTitle() };
-    if (isVideo(current.novel)) body.kind = byId("fix-kind").value;
+    if (isVideo(current.novel) && byId("fix-kind").value !== byId("fix-kind").dataset.was) body.kind = byId("fix-kind").value;
     fixSend("/novel/" + current.novel.id + "/fix", { method: "PATCH", body: JSON.stringify(body) });
   });
   byId("fix-poster").addEventListener("click", function () {
-    var body = { title: fixTitle(), kind: byId("fix-kind").value, find_poster: true };
+    var body = { title: fixTitle(), find_poster: true };
+    if (byId("fix-kind").value !== byId("fix-kind").dataset.was) body.kind = byId("fix-kind").value;
     fixSend("/novel/" + current.novel.id + "/fix", { method: "PATCH", body: JSON.stringify(body) });
   });
   byId("fix-file-btn").addEventListener("click", function () { byId("fix-file").click(); });
@@ -3676,7 +3699,9 @@ _READER_HTML = """<!DOCTYPE html>
       .then(function () { btn.disabled = false; });
   });
   function loadChapters() {
+    var mine = current;  // another title opened meanwhile: this answer is not for its list
     api("/novel/" + current.novel.id + "/chapters?limit=100&offset=" + current.offset).then(function (res) {
+      if (current !== mine) return;
       var items = (res && res.items) || [];
       var vols = current.volumes || [];
       var lastVol = current.chapters.length ? current.chapters[current.chapters.length - 1].volume_id : undefined;
@@ -3692,7 +3717,7 @@ _READER_HTML = """<!DOCTYPE html>
         var row = document.createElement("div");
         row.className = "chap" + (ch.is_available ? "" : " unavail");
         var n = document.createElement("span"); n.className = "n"; n.textContent = "#" + ch.serial;
-        var t = document.createElement("span"); t.className = "t"; t.textContent = ch.title || ("Chapter " + ch.serial);
+        var t = document.createElement("span"); t.className = "t"; t.textContent = ch.title || ((isVideo(current.novel) ? "Episode " : "Chapter ") + ch.serial);
         // read up to where you are: earlier chapters ticked, yours marked
         var rd = document.createElement("span"); rd.className = "rd";
         if (here && here.serial) {
@@ -3736,7 +3761,7 @@ _READER_HTML = """<!DOCTYPE html>
         els["heal-btn"].classList.remove("hidden");  // deep-btn stays hidden: this runs it
         maybeAutoHeal();
       }
-    }).catch(function (e) { els["chap-list"].innerHTML = "<p class='muted'>Couldn't load chapters: " + e.message + "</p>"; });
+    }).catch(function (e) { if (current === mine) els["chap-list"].innerHTML = "<p class='muted'>Couldn't load chapters: " + e.message + "</p>"; });
   }
   // Show the chapter list from this position (1 = the first chapter) on.
   function listChaptersFrom(position) {
@@ -3878,7 +3903,7 @@ _READER_HTML = """<!DOCTYPE html>
       var ch = res.chapter || {};
       var novel = res.novel || current.novel || {};
       current.novel = novel;
-      els["reader-title"].textContent = ch.title || ("Chapter " + ch.serial);
+      els["reader-title"].textContent = ch.title || ((isVideo(current.novel) ? "Episode " : "Chapter ") + ch.serial);
       els["reader-content"].innerHTML = res.content || "<p class='muted'>No content available for this chapter.</p>";
       els["reader-pos"].textContent = "#" + (ch.serial || "");
       current.chapterId = chapterId;  // before the pages load: they stop if the chapter changes

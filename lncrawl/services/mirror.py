@@ -70,6 +70,7 @@ def status() -> Dict[str, Any]:
         "last_size": kept.get("last_size"),
         "unreadable": kept.get("unreadable") or [],
         "unreadable_count": kept.get("unreadable_count") or 0,
+        "books_left_out": kept.get("books_left_out") or 0,
     }
 
 
@@ -98,13 +99,14 @@ def start() -> Dict[str, Any]:
         if _state["running"]:
             return dict(_state)
         _state.update(running=True, files=0, bytes=0, error="")
-    _stop.clear()
+        _stop.clear()  # under the lock: a stop just after this is not lost
     threading.Thread(target=_run, args=(Path(folder),), daemon=True, name="second-copy").start()
     return status()
 
 
 def stop() -> None:
-    _stop.set()
+    with _lock:
+        _stop.set()
 
 
 def _copy_database(target: Path) -> None:
@@ -122,7 +124,38 @@ def _copy_database(target: Path) -> None:
             copy.close()
     finally:
         source.close()
+    for leftover in (f"{DATABASE}-wal", f"{DATABASE}-shm"):
+        # from the app once run on the copy: not to be played onto this database
+        (target / leftover).unlink(missing_ok=True)
     os.replace(part, target / DATABASE)
+
+
+def _copy_books(target: Path, counted: Any, left_behind: List[str], left: Any) -> int:
+    """A split library's books on its book drive, into the copy's own ``novels`` folder.
+
+    The copy is a whole library (its book-drive.json is left out). Returns how many titles
+    were left out because the book drive is not plugged in.
+    """
+    books = ctx.books.status()
+    if not books.get("configured"):
+        return 0
+    ids: List[str] = books.get("on_drive") or []
+    if not books.get("plugged"):
+        return len(ids)
+    folder = Path(books["folder"])
+    for novel_id in ids:
+        source = folder / "novels" / novel_id
+        if source.is_dir():
+            copy_tree(
+                source,
+                target / "novels" / novel_id,
+                (),
+                counted,
+                _stop,
+                left_behind=left_behind,
+                on_left=left,
+            )
+    return 0
 
 
 def _run(target: Path) -> None:
@@ -145,6 +178,7 @@ def _run(target: Path) -> None:
         # the database is copied apart (see _copy_database); settings and caches are left out
         skip = (*LATE, *SKIPPED, SETTINGS)
         copy_tree(library, target, skip, counted, _stop, left_behind=left_behind, on_left=left)
+        books_left_out = _copy_books(target, counted, left_behind, left)
         _copy_database(target)
         with _lock:
             size = _state["bytes"]
@@ -153,6 +187,7 @@ def _run(target: Path) -> None:
             last_size=size,
             unreadable=unreadable[:UNREADABLE_SHOWN],
             unreadable_count=len(unreadable),
+            books_left_out=books_left_out,
         )
         logger.info(f"Second copy brought up to date in {target} ({format_size(size)} copied)")
         if unreadable:
