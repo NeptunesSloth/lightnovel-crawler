@@ -5,15 +5,18 @@ address, as for the library's own files.
 """
 
 from pathlib import Path
+from typing import Dict
 from urllib.parse import quote
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Security
 from fastapi.responses import Response
 
 from ...context import ctx
+from ...dao import User
 from ...exceptions import ServerError, ServerErrors
-from ...services import small_video
+from ...services import intro, small_video
 from ...services.crawler import video_file
+from ..security import ensure_user
 
 router = APIRouter()
 
@@ -54,3 +57,19 @@ def small_piece(
     return Response(
         data, media_type="video/mp2t", headers={"Cache-Control": "private, max-age=3600"}
     )
+
+
+@router.get("/{novel_id}/{serial}/intro", summary="Where the episode's intro is, to skip it")
+def episode_intro(
+    novel_id: str, serial: int, user: User = Security(ensure_user)
+) -> Dict[str, float]:
+    if not novel_id.replace("-", "").isalnum():
+        raise ServerError(404, "No such title")
+    folder = ctx.files.resolve(video_file(novel_id, serial)).parent
+    videos = {
+        int(file.stem): file
+        for file in (folder.glob("*.mp4") if folder.is_dir() else [])
+        if file.stem.isdigit()
+    }
+    found = intro.find(folder.parent, videos, serial)
+    return {"start": found[0], "end": found[1]} if found else {}

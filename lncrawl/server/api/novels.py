@@ -360,6 +360,18 @@ def fix_novel(
         raise ServerError(422, str(error)) from error
 
 
+@router.post("/{novel_id}/episode-names", summary="Name a show's episodes and get season posters")
+def name_episodes(novel_id: str = Path(), user: User = Security(ensure_admin)) -> Dict[str, int]:
+    from ...services import episode_names
+
+    try:
+        return episode_names.add(novel_id)
+    except ValueError as error:
+        raise ServerError(404, str(error)) from error
+    except Exception as error:
+        raise ServerError(502, f"TVmaze could not be reached: {error}") from error
+
+
 @router.put("/{novel_id}/cover", summary="Use a picture from this computer as the cover")
 async def put_novel_cover(
     request: Request,

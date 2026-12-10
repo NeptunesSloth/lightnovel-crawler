@@ -24,7 +24,7 @@ from typing import Callable, Dict, List, Literal, Optional, Tuple
 from ..context import ctx
 from ..exceptions import AbortedException
 from ..utils.file_tools import atomic_write, safe_filename
-from . import posters
+from . import episode_names, posters
 from .crawler import video_file
 from .importer import (
     ImportStats,
@@ -748,6 +748,11 @@ def _add_title(
         if chapter.body and row is not None and row.is_done:
             ctx.files.save_text(row.content_file, chapter.body)
     stats.chapters += _write_chapters(novel, book, rows, signal)
+    if found.kind == "tv":
+        try:  # names for "Episode 3" and the season posters, when TVmaze knows the show
+            episode_names.add(novel.id, signal)
+        except Exception as error:
+            logger.info(f"No episode names for {novel.title}: {str(error)[:200]}")
     stats.attached += 1
     if created:
         stats.novels += 1

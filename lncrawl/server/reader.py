@@ -204,6 +204,9 @@ _READER_HTML = """<!DOCTYPE html>
   .progress > span { display: block; height: 100%; background: var(--lamp); }
 
   /* continue reading */
+  .video-box { position: relative; }
+  .skip-intro { position: absolute; right: 14px; bottom: 64px; margin: 0; padding: 8px 16px;
+    background: rgba(20, 20, 20, .82); color: #fff; border: 1px solid rgba(255, 255, 255, .5); border-radius: 6px; }
   .shelf { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 18px; }
   .shelf .mini { flex: 0 0 116px; cursor: pointer; }
   .shelf .mini img { width: 116px; height: 174px; border-radius: 8px; box-shadow: 0 10px 22px -12px var(--shade); }
@@ -4013,6 +4016,22 @@ _READER_HTML = """<!DOCTYPE html>
       // the credits count as watched
       if (video.duration && now >= video.duration - 30) saveScroll(novel.id, chapterId, 1);
     });
+    // Skip intro: the app finds where the show's intro song is (by hearing two episodes)
+    if (serial && !isMovie(novel)) {
+      var box = document.createElement("div"); box.className = "video-box";
+      video.parentNode.insertBefore(box, video); box.appendChild(video);
+      var skip = document.createElement("button"); skip.type = "button";
+      skip.className = "skip-intro hidden"; skip.textContent = "Skip intro ⏭";
+      box.appendChild(skip);
+      var introAt = null;
+      api("/small-video/" + encodeURIComponent(novel.id) + "/" + Number(serial) + "/intro")
+        .then(function (r) { if (r && r.end) introAt = r; }).catch(function () {});
+      skip.addEventListener("click", function () { if (introAt) { video.currentTime = introAt.end; video.play().catch(function () {}); } });
+      video.addEventListener("timeupdate", function () {
+        var t = video.currentTime || 0;
+        skip.classList.toggle("hidden", !(introAt && t >= introAt.start && t < introAt.end - 1));
+      });
+    }
     video.addEventListener("ended", function () {
       if (current.chapterId !== chapterId) return;
       saveScroll(novel.id, chapterId, 1);

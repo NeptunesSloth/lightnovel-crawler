@@ -232,6 +232,9 @@ class IntoTheLibraryTests(unittest.TestCase):
         self.poster = fixture.stack.enter_context(
             patch.object(own_videos.posters, "fetch", return_value=None)
         )
+        self.names = fixture.stack.enter_context(
+            patch.object(own_videos.episode_names, "add", return_value={})
+        )
 
     def novel(self, title: str) -> Novel:
         with self.ctx.db.session() as sess:
@@ -322,6 +325,8 @@ class IntoTheLibraryTests(unittest.TestCase):
                 sq.select(Volume).where(Volume.novel_id == novel.id).order_by(Volume.serial)
             ).all()
         self.assertEqual([s.title for s in seasons], ["Season 1", "Season 2"])
+        self.names.assert_called_once()  # its episode names are looked up once it is in
+        self.assertEqual(self.names.call_args.args[0], novel.id)
 
         files(self.mine / "Show", "Season 2/S02E02.mp4")
         again = own_videos.add(self.mine / "Show")
