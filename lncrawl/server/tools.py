@@ -408,6 +408,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
   <button class="go secondary" data-go="import">Import books<small>From a ZIP or e-book files</small></button>
   <button class="go secondary" data-go="zip">Make a ZIP<small>Of the books you already have</small></button>
   <button class="go secondary" data-go="library">Library and drives<span id="library-dot" class="dot hidden"></span><small>Where it is, moving it, backups</small></button>
+  <button class="go secondary" data-go="space">Space<small>What it takes, making it smaller</small></button>
+  <button class="go secondary" data-go="offline">No internet<small>Ready to go offline, phones, other devices</small></button>
   <button class="go secondary" data-go="repair">Repair a novel<small>Fill in missing chapters</small></button>
   <button class="go secondary" data-go="alerts">Alerts<small>Tell me when a download ends</small></button>
   <div class="rule"></div>
@@ -794,35 +796,6 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <div id="found-list"></div>
     </div>
 
-    <details class="fold" id="fold-deploy" open>
-      <summary>Ready to go with no internet</summary>
-    <p class="hint">Check this before you lose the connection. A ✓ works with no internet;
-      a ✗ needs fixing while you still have one.</p>
-    <div class="row checkbox">
-      <input id="offline-on" type="checkbox" />
-      <label for="offline-on" style="margin:0">Offline mode: never try the internet. Posters, updates
-        and downloads fail at once instead of waiting to time out. Turn it off to download again.</label>
-    </div>
-    <ul id="deploy-list"></ul>
-    <button id="deploy-check" class="secondary" style="margin-top:0">Check again</button>
-
-    </details>
-    <details class="fold" id="fold-takein">
-      <summary>Take in another laptop's library</summary>
-    <p class="hint">Plug in the other laptop's library drive and choose its library folder (the one
-      with <code>sqlite.db</code> in it). Every title it has that yours does not is copied in, with
-      its chapters, pages, videos and cover. Titles you already have are left as they are, and
-      nothing on the other drive is changed. E-books are not copied: they are made again when needed.</p>
-    <label for="takein-folder">Their library folder</label>
-    <div class="row">
-      <input id="takein-folder" type="text" placeholder="e.g. F:\\LNCrawl" />
-      <button type="button" class="secondary browse" data-for="takein-folder" style="margin-top:0">Browse…</button>
-      <button id="takein-go" class="secondary" style="margin-top:0">Take in what's new</button>
-      <button id="takein-stop" class="secondary hidden" style="margin-top:0">Stop</button>
-    </div>
-    <p class="muted" id="takein-text" aria-live="polite"></p>
-
-    </details>
     <details class="fold" id="fold-move" open>
       <summary>Move the library to another drive</summary>
     <p class="hint">Everything is copied while you keep using the app (downloads pause), then it
@@ -882,6 +855,52 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
 
     </details>
+    <details class="fold" id="fold-takein">
+      <summary>Take in another laptop's library</summary>
+    <p class="hint">Plug in the other laptop's library drive and choose its library folder (the one
+      with <code>sqlite.db</code> in it). Every title it has that yours does not is copied in, with
+      its chapters, pages, videos and cover. Titles you already have are left as they are, and
+      nothing on the other drive is changed. E-books are not copied: they are made again when needed.</p>
+    <label for="takein-folder">Their library folder</label>
+    <div class="row">
+      <input id="takein-folder" type="text" placeholder="e.g. F:\\LNCrawl" />
+      <button type="button" class="secondary browse" data-for="takein-folder" style="margin-top:0">Browse…</button>
+      <button id="takein-go" class="secondary" style="margin-top:0">Take in what's new</button>
+      <button id="takein-stop" class="secondary hidden" style="margin-top:0">Stop</button>
+    </div>
+    <p class="muted" id="takein-text" aria-live="polite"></p>
+
+    </details>
+    <details class="fold" id="fold-mirror" open>
+      <summary>Second copy on another drive</summary>
+    <p class="hint">Keeps a full copy of the library in a folder on another drive, brought up to
+      date once a day while that drive is plugged in. Only what is new or changed is copied, and
+      nothing is removed from the copy, so a title deleted by mistake is still there. If a file
+      cannot be read for the copy, you are told: it is a sign the library's drive is failing.</p>
+    <label for="mirror-folder">Folder</label>
+    <div class="row">
+      <input id="mirror-folder" type="text" placeholder="e.g. E:\\LNCrawl copy" />
+      <button type="button" class="secondary browse" data-for="mirror-folder" style="margin-top:0">Browse…</button>
+      <button id="mirror-save" class="secondary" style="margin-top:0">Keep the copy here</button>
+      <button id="mirror-now" class="secondary" style="margin-top:0">Copy now</button>
+    </div>
+    <p class="muted" id="mirror-text"></p>
+    <p class="log-err hidden" id="mirror-warn" role="alert"></p>
+
+    </details>
+    <details class="fold" id="fold-backup">
+      <summary>Backup</summary>
+    <p class="hint">One ZIP of the database and every downloaded novel, saved to the library's
+      exports folder and your Desktop.</p>
+    <button id="backup-btn" class="secondary" style="margin-top:0">Create a backup</button>
+
+    </details>
+  </section>
+
+  <section class="pane" data-pane="space">
+    <h2>Space</h2>
+    <p class="hint">What the library takes on its drive, and ways to make it take less.</p>
+
     <details class="fold" id="fold-space" open>
       <summary>Space</summary>
     <p class="hint" id="storage-line">Sign in to see disk usage.</p>
@@ -945,28 +964,23 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
 
     </details>
-    <details class="fold" id="fold-backup">
-      <summary>Backup</summary>
-    <p class="hint">One ZIP of the database and every downloaded novel, saved to the library's
-      exports folder and your Desktop.</p>
-    <button id="backup-btn" class="secondary" style="margin-top:0">Create a backup</button>
+  </section>
 
-    </details>
-    <details class="fold" id="fold-mirror" open>
-      <summary>Second copy on another drive</summary>
-    <p class="hint">Keeps a full copy of the library in a folder on another drive, brought up to
-      date once a day while that drive is plugged in. Only what is new or changed is copied, and
-      nothing is removed from the copy, so a title deleted by mistake is still there. If a file
-      cannot be read for the copy, you are told: it is a sign the library's drive is failing.</p>
-    <label for="mirror-folder">Folder</label>
-    <div class="row">
-      <input id="mirror-folder" type="text" placeholder="e.g. E:\\LNCrawl copy" />
-      <button type="button" class="secondary browse" data-for="mirror-folder" style="margin-top:0">Browse…</button>
-      <button id="mirror-save" class="secondary" style="margin-top:0">Keep the copy here</button>
-      <button id="mirror-now" class="secondary" style="margin-top:0">Copy now</button>
+  <section class="pane" data-pane="offline">
+    <h2>No internet and other devices</h2>
+    <p class="hint">Getting ready to use the library with no connection, and who else may open it.</p>
+
+    <details class="fold" id="fold-deploy" open>
+      <summary>Ready to go with no internet</summary>
+    <p class="hint">Check this before you lose the connection. A ✓ works with no internet;
+      a ✗ needs fixing while you still have one.</p>
+    <div class="row checkbox">
+      <input id="offline-on" type="checkbox" />
+      <label for="offline-on" style="margin:0">Offline mode: never try the internet. Posters, updates
+        and downloads fail at once instead of waiting to time out. Turn it off to download again.</label>
     </div>
-    <p class="muted" id="mirror-text"></p>
-    <p class="log-err hidden" id="mirror-warn" role="alert"></p>
+    <ul id="deploy-list"></ul>
+    <button id="deploy-check" class="secondary" style="margin-top:0">Check again</button>
 
     </details>
     <details class="fold" id="fold-phone">
@@ -1133,7 +1147,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
 
   // ---- the menu: one task on screen at a time ----
-  var PANES = ["download", "pick", "browse", "import", "zip", "library", "repair", "alerts"];
+  var PANES = ["download", "pick", "browse", "import", "zip", "library", "space", "offline", "repair", "alerts"];
   function showPane(name) {
     if (PANES.indexOf(name) < 0) name = "download";
     document.querySelectorAll(".pane[data-pane]").forEach(function (pane) {
@@ -1146,7 +1160,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
     if (name === "zip" && token()) loadZipTitles();
-    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); loadMirror(); loadDeploy(); loadTakeIn(); loadDevices(); }
+    if (name === "library" && token()) { loadMove(); loadPlaces(); loadBooks(); loadMirror(); loadTakeIn(); }
+    if (name === "space" && token()) { loadStorage(); loadWebp(); }
+    if (name === "offline" && token()) { loadDeploy(); loadDevices(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
