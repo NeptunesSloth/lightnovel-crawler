@@ -948,6 +948,44 @@ def take_in_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     return library_merge.status()
 
 
+DEFAULT_PASSWORD = "admin"
+
+
+def _other_devices() -> Dict[str, Any]:
+    from .. import webview
+
+    on = ctx.config.server.other_devices
+    bound = webview.BOUND_HOST
+    return {
+        "on": on,
+        "weak_password": ctx.config.app.admin_password == DEFAULT_PASSWORD,
+        # the desktop app listens as it did when it started
+        "restart_needed": bound is not None and on != (bound != "127.0.0.1"),
+    }
+
+
+@router.get("/other-devices", summary="Whether phones and other computers may open the app")
+def other_devices_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    return _other_devices()
+
+
+@router.put("/other-devices", summary="Let other devices in (needs a real admin password)")
+def other_devices_turn(
+    on: bool = Body(embed=True),
+    password: str = Body(default="", embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    if on and ctx.config.app.admin_password == DEFAULT_PASSWORD:
+        if len(password) < 8 or password == DEFAULT_PASSWORD:
+            raise ServerError(
+                422, "Choose a password of 8 or more characters before letting other devices in"
+            )
+        ctx.config.app.admin_password = password
+        ctx.users.setup_admin()  # the admin's sign-in follows the new password
+    ctx.config.server.other_devices = on
+    return _other_devices()
+
+
 @router.get("/second-copy", summary="The second copy of the library on another drive")
 def second_copy_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import mirror

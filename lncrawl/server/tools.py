@@ -972,6 +972,17 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <details class="fold" id="fold-phone">
       <summary>Read on your phone</summary>
     <p class="hint">Shows a code to scan. Your phone has to be on the same Wi-Fi as this computer.</p>
+    <div class="row checkbox">
+      <input id="devices-on" type="checkbox" />
+      <label for="devices-on" style="margin:0">Let phones and other computers on this network open the
+        app. Off: only this computer can. Leave it off on a shared network.</label>
+    </div>
+    <div id="devices-pass-row" class="row hidden">
+      <input id="devices-pass" type="password" autocomplete="new-password"
+        placeholder="New password (8 or more characters)" aria-label="New password for signing in from other devices" />
+      <button id="devices-save" class="secondary" style="margin-top:0">Set password and let them in</button>
+    </div>
+    <p class="muted" id="devices-text" aria-live="polite"></p>
     <button id="phone-btn" class="secondary" style="margin-top:0">Show the code</button>
     <div id="phone-box" class="hidden" style="margin-top:14px">
       <div id="phone-qr" style="background:#fff;display:inline-block;padding:10px;border-radius:10px"></div>
@@ -1135,7 +1146,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
     if (name === "zip" && token()) loadZipTitles();
-    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); loadMirror(); loadDeploy(); loadTakeIn(); }
+    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); loadMirror(); loadDeploy(); loadTakeIn(); loadDevices(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2863,6 +2874,38 @@ _TOOLS_HTML = """<!DOCTYPE html>
     api("/admin/offline", { method: "PUT", body: JSON.stringify({ on: box.checked }) })
       .then(function (r) { box.checked = !!r.on; log(r.on ? "Offline mode is on." : "Offline mode is off: the app may use the internet again.", "log-info"); })
       .catch(function (e) { box.checked = !box.checked; log("Could not change offline mode: " + e.message, "log-err"); });
+  });
+
+  // ---- Other devices on the network ----
+  function showDevices(d) {
+    document.getElementById("devices-on").checked = !!d.on;
+    document.getElementById("devices-pass-row").classList.add("hidden");
+    document.getElementById("devices-text").textContent = (d.on ? "Other devices may open the app; they sign in with the admin email and password."
+      : "Only this computer can open the app.") + (d.restart_needed ? " Close the app and open it again for this to take effect." : "");
+    lastDevices = d;
+  }
+  var lastDevices = null;
+  function loadDevices() {
+    api("/admin/other-devices", { method: "GET" }).then(showDevices).catch(function () {});
+  }
+  function turnDevices(on, password) {
+    api("/admin/other-devices", { method: "PUT", body: JSON.stringify({ on: on, password: password || "" }) })
+      .then(function (d) { document.getElementById("devices-pass").value = ""; showDevices(d); })
+      .catch(function (e) { log("Could not change that: " + e.message, "log-err"); if (lastDevices) showDevices(lastDevices); });
+  }
+  document.getElementById("devices-on").addEventListener("change", function () {
+    if (!requireAuth()) { this.checked = !this.checked; return; }
+    if (this.checked && lastDevices && lastDevices.weak_password) {
+      // the built-in password is "admin": anyone nearby could guess it
+      document.getElementById("devices-pass-row").classList.remove("hidden");
+      document.getElementById("devices-text").textContent = "Choose a password first: the built-in one is too easy to guess.";
+      document.getElementById("devices-pass").focus();
+      return;
+    }
+    turnDevices(this.checked);
+  });
+  document.getElementById("devices-save").addEventListener("click", function () {
+    turnDevices(true, document.getElementById("devices-pass").value);
   });
 
   // ---- Take in another laptop's library ----
