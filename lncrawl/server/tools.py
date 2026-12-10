@@ -1006,6 +1006,35 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <button id="deploy-check" class="secondary" style="margin-top:0">Check again</button>
 
     </details>
+    <details class="fold" id="fold-plan">
+      <summary>Plan what to fetch before you go</summary>
+    <p class="hint">Picks whole titles not fully downloaded yet to fill the time away: what you
+      are reading or watching first, then favourites, what others liked, and the sites' best
+      ranked. The kinds take turns, and it stops when the time or the room is filled.</p>
+    <div class="row">
+      <label for="plan-months" style="margin:0">Months away</label>
+      <input id="plan-months" type="number" min="1" max="24" value="6" style="width:5em" />
+      <label for="plan-hours" style="margin:0">Hours a day</label>
+      <input id="plan-hours" type="number" min="0.5" max="16" step="0.5" value="2" style="width:5em" />
+      <label for="plan-space" style="margin:0">Room in GB (blank: all free space)</label>
+      <input id="plan-space" type="number" min="0" style="width:7em" />
+    </div>
+    <div class="row" id="plan-kinds">
+      <label class="check"><input type="checkbox" value="novel" checked /> Novels</label>
+      <label class="check"><input type="checkbox" value="manga" checked /> Manga</label>
+      <label class="check"><input type="checkbox" value="anime" checked /> Anime</label>
+      <label class="check"><input type="checkbox" value="tv" checked /> TV shows</label>
+      <label class="check"><input type="checkbox" value="movie" checked /> Films</label>
+      <label class="check"><input type="checkbox" id="plan-adult" /> Adult titles too</label>
+    </div>
+    <div class="row">
+      <button id="plan-go" class="secondary" style="margin-top:0">Make a plan</button>
+      <button id="plan-fetch" class="secondary hidden" style="margin-top:0">Fetch it all</button>
+    </div>
+    <p class="muted" id="plan-text" aria-live="polite"></p>
+    <ul id="plan-list"></ul>
+
+    </details>
     <details class="fold" id="fold-phone">
       <summary>Read on your phone</summary>
     <p class="hint">Shows a code to scan. Your phone has to be on the same Wi-Fi as this computer.</p>
@@ -2905,6 +2934,58 @@ _TOOLS_HTML = """<!DOCTYPE html>
       list.appendChild(li);
     });
   }
+  // ---- Plan what to fetch before you go ----
+  var planned = [];
+  var KIND_NAMES = { novel: "novels", manga: "manga", anime: "anime", tv: "TV", movie: "films" };
+  function showPlan(p) {
+    planned = p.items || [];
+    var parts = Object.keys(p.by_kind || {}).filter(function (k) { return p.by_kind[k]; })
+      .map(function (k) { return p.by_kind[k] + " h of " + KIND_NAMES[k]; });
+    var text = planned.length
+      ? planned.length + " title(s), about " + p.hours + " of the " + p.wanted_hours + " hours wanted (" + parts.join(", ") +
+        "), needing about " + fmtSize(p.bytes) + " of " + fmtSize(p.room) + "."
+      : "Nothing to fetch: every title of those kinds is fully downloaded, or none fits.";
+    if (planned.length && p.hours < p.wanted_hours) text += " Not enough unfinished titles or room to fill it all: add more in the Reader first.";
+    if (p.too_big) text += " " + p.too_big + " title(s) left out for want of room.";
+    document.getElementById("plan-text").textContent = text;
+    var list = document.getElementById("plan-list");
+    list.innerHTML = "";
+    planned.forEach(function (item) {
+      var li = document.createElement("li");
+      li.textContent = item.title + " (" + KIND_NAMES[item.kind] + "): " + item.missing + " to fetch, about " + item.hours + " h, " + fmtSize(item.bytes);
+      list.appendChild(li);
+    });
+    document.getElementById("plan-fetch").classList.toggle("hidden", !planned.length);
+  }
+  document.getElementById("plan-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var kinds = [];
+    document.querySelectorAll("#plan-kinds input[value]").forEach(function (box) { if (box.checked) kinds.push(box.value); });
+    if (!kinds.length) { log("Tick at least one kind.", "log-err"); return; }
+    var body = {
+      months: Number(document.getElementById("plan-months").value) || 6,
+      hours: Number(document.getElementById("plan-hours").value) || 2,
+      space_gb: Number(document.getElementById("plan-space").value) || 0,
+      kinds: kinds,
+      adult: document.getElementById("plan-adult").checked,
+    };
+    document.getElementById("plan-text").textContent = "Planning…";
+    api("/admin/deploy-plan", { method: "POST", body: JSON.stringify(body) }).then(showPlan)
+      .catch(function (e) { document.getElementById("plan-text").textContent = ""; log("Could not plan: " + e.message, "log-err"); });
+  });
+  document.getElementById("plan-fetch").addEventListener("click", function () {
+    if (!requireAuth() || !planned.length) return;
+    var btn = this;
+    btn.disabled = true;
+    api("/job/create/bulk-download", { method: "POST", body: JSON.stringify({ urls: planned.map(function (i) { return i.url; }) }) })
+      .then(function (jobs) {
+        document.getElementById("plan-text").textContent = "Fetching " + planned.length + " title(s) in " + jobs.length +
+          " download(s), one per site. Watch them on the Jobs page; leave this running while there is a connection.";
+        btn.classList.add("hidden");
+      })
+      .catch(function (e) { log("Could not start the downloads: " + e.message, "log-err"); })
+      .then(function () { btn.disabled = false; });
+  });
   function loadDeploy() {
     api("/admin/deployment", { method: "GET" }).then(showDeploy).catch(function () {});
   }

@@ -952,6 +952,23 @@ def swap_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     return swap.status()
 
 
+@router.post("/deploy-plan", summary="Plan what to fetch to fill a deployment")
+def deploy_plan(
+    months: float = Body(default=6),
+    hours: float = Body(default=2),
+    kinds: List[str] = Body(default=["novel", "manga", "anime", "tv", "movie"]),
+    space_gb: float = Body(default=0),
+    adult: bool = Body(default=False),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import deploy_plan
+
+    try:
+        return deploy_plan.plan(months, hours, kinds, space_gb, adult, user.extra or {})
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.get("/take-in", summary="How taking in another library's titles is going")
 def take_in_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import library_merge
