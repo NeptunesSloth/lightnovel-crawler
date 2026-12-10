@@ -67,6 +67,9 @@ def gather_packages():
         # link). It loads the code for each site by name at runtime, which
         # the freezer cannot see from the imports.
         "yt_dlp",
+        # Reads the reference books (Kiwix .zim). Its C++ library sits beside the
+        # module as a data file, which the freezer does not find from the import.
+        "libzim",
     ]
     return [f"--collect-all={pkg}" for pkg in packages]
 

@@ -17,6 +17,7 @@ from .downloads import router as downloads_router
 from .middleware.compression import SelectiveGZipMiddleware
 from .middleware.staticfiles import CustomStaticFiles, StaticFilesGuard
 from .reader import router as reader_router
+from .reference import router as reference_router
 from .tools import router as tools_router
 
 web_dir = (Path(__file__).parent / "web").absolute()
@@ -146,6 +147,7 @@ app.include_router(api, prefix="/api")
 # dir so the web-sync workflow never overwrites them). Before the SPA catch-all.
 app.include_router(tools_router)
 app.include_router(downloads_router)
+app.include_router(reference_router)
 app.include_router(reader_router)
 
 # Mount static files

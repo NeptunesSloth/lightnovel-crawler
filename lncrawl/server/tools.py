@@ -2870,6 +2870,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
       [d.calibre, d.calibre ? "Calibre is installed: every e-book format works." : "Calibre is not installed: only EPUB, text and JSON e-books can be made. Install it from calibre-ebook.com now."],
       [d.second_copy, d.second_copy ? "A second copy is kept" + (d.second_copy_last ? ", last brought up to date " + new Date(d.second_copy_last * 1000).toLocaleString() : "") + "."
         : "No second copy: if the drive fails, the library is gone. Set one up in Library and drives."],
+      [!!d.reference_books, d.reference_books ? d.reference_books + " reference book(s) (Wikipedia and the like) to look things up in."
+        : "No reference books: get Wikipedia, WikiMed or repair guides on the Reference page while there is a connection."],
     ];
     var list = document.getElementById("deploy-list");
     list.innerHTML = "";
