@@ -1527,7 +1527,7 @@ _READER_HTML = """<!DOCTYPE html>
     if (lib.got && got && got < total) return { text: KIND_ONE[mediaType(n)] + " · " + got + " of " + total + " on disk", part: true };
     return { text: KIND_ONE[mediaType(n)] + " · " + total + " " + homeUnit(n), part: false };
   }
-  function homeItem(n, tag, pct) {
+  function homeItem(n, tag, pct, onClick) {
     var a = document.createElement("div"); a.className = "home-item"; a.title = n.title || "";
     var art = document.createElement("div"); art.className = "art";
     var img = document.createElement("img"); img.alt = ""; img.loading = "lazy";
@@ -1538,7 +1538,7 @@ _READER_HTML = """<!DOCTYPE html>
     if (pct) { var bar = document.createElement("div"); bar.className = "bar"; var i = document.createElement("i"); i.style.width = pct + "%"; bar.appendChild(i); a.appendChild(bar); }
     var b = document.createElement("b"); b.textContent = n.title || "Untitled"; a.appendChild(b);
     var line = homeLine(n), sm = document.createElement("small"); sm.textContent = line.text; if (line.part) sm.className = "part"; a.appendChild(sm);
-    a.addEventListener("click", function () { openNovel(n); });
+    a.addEventListener("click", onClick || function () { openNovel(n); });
     return a;
   }
   function homeRow(box, title, items, count, kind) {
@@ -1551,6 +1551,48 @@ _READER_HTML = """<!DOCTYPE html>
     var strip = document.createElement("div"); strip.className = "home-strip";
     items.forEach(function (it) { strip.appendChild(it); });
     sec.appendChild(strip); box.appendChild(sec);
+  }
+  // A series kept as separate titles ("Star Wars: A New Hope", "Ben 10: Alien Force",
+  // "Toy Story 2"), found by the name before ": " or " - " less a part number;
+  // and each shelf, a collection made by hand.
+  function seriesName(title) {
+    var head = String(title || "").replace(/\\s*\\((19|20)\\d\\d\\)\\s*$/, "").split(/: | - | – /)[0].trim();
+    return { head: head, bare: head.replace(/\\s+(\\d{1,2}|[IVX]{1,4}|part \\d+)$/i, "") };
+  }
+  function collections(all) {
+    var groups = {}, order = [];
+    var heads = {};
+    all.forEach(function (n) { heads[seriesName(n.title).head.toLowerCase()] = true; });
+    all.forEach(function (n) {
+      var sn = seriesName(n.title);
+      // "Toy Story 2" joins "Toy Story" only when that is a title too ("Ben 10" stays whole)
+      var name = sn.bare !== sn.head && heads[sn.bare.toLowerCase()] ? sn.bare : sn.head;
+      var key = name.toLowerCase();
+      if (!key) return;
+      if (!groups[key]) { groups[key] = { name: name, items: [] }; order.push(key); }
+      groups[key].items.push(n);
+    });
+    var found = order.map(function (k) { return groups[k]; }).filter(function (g) { return g.items.length > 1; });
+    found.sort(function (a, b) { return b.items.length - a.items.length || a.name.localeCompare(b.name); });
+    var byId = {}; all.forEach(function (n) { byId[n.id] = n; });
+    var shelves = orderedShelves().map(function (sh) {
+      return { name: sh.name, shelf: sh.id, items: (((lib.membership || {})[sh.id]) || []).map(function (id) { return byId[id]; }).filter(Boolean) };
+    }).filter(function (g) { return g.items.length; });
+    return shelves.concat(found);
+  }
+  function collectionItem(g) {
+    var first = g.items.slice().sort(function (a, b) { return (b.cover_available ? 1 : 0) - (a.cover_available ? 1 : 0); })[0];
+    var card = homeItem(first, g.items.length + "", 0, function () {
+      if (g.shelf) { els["lib-shelf"].value = g.shelf; }
+      else { els["search"].value = g.name; }
+      renderLibrary();
+      window.scrollTo(0, 0);
+    });
+    card.title = g.name;
+    card.querySelector("b").textContent = g.name;
+    var line = card.querySelector("small");
+    line.textContent = (g.shelf ? "Shelf · " : "") + g.items.length + " titles"; line.className = "";
+    return card;
   }
   function homeKind(kind) {
     // "all" is every series as one list; "home" the rows
@@ -1706,6 +1748,7 @@ _READER_HTML = """<!DOCTYPE html>
     homeRow(box, "New since you last read", fresh);
     var added = all.slice().sort(function (a, b) { return (b.created_at || 0) - (a.created_at || 0); }).slice(0, ROW).map(function (n) { return homeItem(n); });
     homeRow(box, "Recently added", added);
+    homeRow(box, "Collections", collections(all).slice(0, ROW).map(collectionItem));
     ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel"].forEach(function (k) {
       var items = all.filter(function (n) { return mediaType(n) === k; });
       items.sort(function (a, b) { return ((posOf(b.id) || {}).ts || b.created_at || 0) - ((posOf(a.id) || {}).ts || a.created_at || 0); });
