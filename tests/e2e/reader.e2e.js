@@ -176,6 +176,21 @@ async function clearFilters(page) {
   check("chapters read are ticked and yours marked", JSON.stringify(marks) === '["✓","✓","▶","",""]', marks);
   await A.click("#rate-box span >> nth=3");
   check("a rating is kept", (await A.evaluate((id) => JSON.parse(localStorage.getItem("lncrawl_reader_ratings"))[id], IDS["Reading Now"])) === 4);
+  await A.route(/\/api\/novel\/[^/]+\/fix$/, (r) => {
+    const sent = JSON.parse(r.request().postData());
+    r.fulfill({ json: { id: IDS["Reading Now"], title: sent.title } });
+  });
+  await A.click("#fix-btn");
+  check("Fix details starts from the title's name", (await A.inputValue("#fix-name")) === "Reading Now" && (await A.isHidden("#fix-kind-row")));
+  await A.fill("#fix-name", "Reading Later"); await A.fill("#fix-year", "2001");
+  await A.click("#fix-save");
+  await A.waitForFunction(() => document.getElementById("fix-msg").textContent === "Saved.");
+  check("a fixed name and year show at once", (await A.textContent("#novel-title")) === "Reading Later (2001)");
+  await A.fill("#fix-name", "Reading Now"); await A.fill("#fix-year", "");
+  await A.click("#fix-save");
+  await A.waitForFunction(() => document.getElementById("novel-title").textContent === "Reading Now");
+  await A.click("#fix-close");
+  await A.unroute(/\/api\/novel\/[^/]+\/fix$/);
   await A.click("#prog-done"); await A.waitForTimeout(1000);
   const pos = await A.evaluate((id) => JSON.parse(localStorage.getItem("lncrawl_reader_pos"))[id], IDS["Reading Now"]);
   check("Mark finished goes to the end", pos.serial === 5 && pos.scroll === 1, pos);

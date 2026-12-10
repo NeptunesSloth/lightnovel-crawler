@@ -625,7 +625,22 @@ _READER_HTML = """<!DOCTYPE html>
       <button id="shelf-btn" class="secondary" title="Put this novel on your shelves">📚 Shelves</button>
       <button id="ebook-btn" class="secondary" title="Save this novel as an e-book file on this device, to read in any e-book app without a connection">📱 Download e-book</button>
       <button id="offline-btn" class="secondary" title="Keep chapters on this device to read without a connection">⬇ Save for offline</button>
+      <button id="fix-btn" class="secondary" title="Wrong film, show or poster? Change the name, year, kind or poster">✎ Fix details</button>
       <span id="offline-msg" class="muted"></span>
+    </div>
+    <div id="fix-box" class="card hidden" style="margin:10px 0">
+      <div class="shelf-title">✎ Fix details</div>
+      <p class="muted">Change what was guessed wrong. A refresh from the site keeps what you set here.</p>
+      <div class="fix-row"><label for="fix-name">Name</label> <input id="fix-name" type="text" style="width:260px" /></div>
+      <div class="fix-row"><label for="fix-year">Year</label> <input id="fix-year" type="number" min="1880" max="2100" inputmode="numeric" placeholder="none" style="width:90px" /></div>
+      <div class="fix-row" id="fix-kind-row"><label for="fix-kind">Kind</label>
+        <select id="fix-kind"><option value="movie">Movie</option><option value="tv">TV show</option><option value="anime">Anime</option></select></div>
+      <button id="fix-save" class="primary">Save</button>
+      <button id="fix-poster" class="secondary" title="Look the poster up again by this name and year (needs the internet)">Find the poster again</button>
+      <button id="fix-file-btn" class="secondary" title="A poster or cover saved on this computer">Use a picture…</button>
+      <input id="fix-file" type="file" accept="image/*" class="hidden" aria-label="Picture to use as the cover" />
+      <button id="fix-close" class="secondary">Close</button>
+      <p class="muted" id="fix-msg" aria-live="polite"></p>
     </div>
     <div id="shelf-box" class="tags hidden"></div>
     <span class="muted hidden" id="heal-msg" style="margin-left:8px"></span>
@@ -3502,7 +3517,60 @@ _READER_HTML = """<!DOCTYPE html>
     }).catch(function () { /* refresh is best-effort */ });
   }
 
+  // ---- Fix details: a wrong name, year, kind or poster ----
+  function byId(id) { return document.getElementById(id); }
+  function fixOpen(novel) {
+    var m = /^(.*?)\\s*\\((\\d{4})\\)\\s*$/.exec(novel.title || "");
+    byId("fix-name").value = m ? m[1] : (novel.title || "");
+    byId("fix-year").value = m ? m[2] : "";
+    var video = isVideo(novel);
+    byId("fix-kind-row").classList.toggle("hidden", !video);
+    byId("fix-poster").classList.toggle("hidden", !video);
+    if (video) byId("fix-kind").value = isMovie(novel) ? "movie" : mediaType(novel) === "anime" ? "anime" : "tv";
+    byId("fix-msg").textContent = "";
+    byId("fix-box").classList.remove("hidden");
+    byId("fix-name").focus();
+  }
+  function fixDone(n) {
+    // the library's copy of the title changes too, so its card and rows follow
+    [lib.all, lib.everything].forEach(function (list) {
+      (list || []).forEach(function (x) { if (x.id === n.id) Object.assign(x, n); });
+    });
+    delete coverCache[n.id];
+    if (current.novel && current.novel.id === n.id) { Object.assign(current.novel, n); renderNovelHeader(current.novel); }
+    byId("fix-msg").textContent = "Saved.";
+  }
+  function fixSend(path, opts) {
+    byId("fix-msg").textContent = "Saving…";
+    return api(path, opts).then(fixDone).catch(function (e) { byId("fix-msg").textContent = e.message; });
+  }
+  function fixTitle() {
+    var name = byId("fix-name").value.trim(), year = byId("fix-year").value.trim();
+    return name + (/^\\d{4}$/.test(year) ? " (" + year + ")" : "");
+  }
+  byId("fix-btn").addEventListener("click", function () {
+    if (byId("fix-box").classList.contains("hidden")) fixOpen(current.novel); else byId("fix-box").classList.add("hidden");
+  });
+  byId("fix-close").addEventListener("click", function () { byId("fix-box").classList.add("hidden"); });
+  byId("fix-save").addEventListener("click", function () {
+    if (!byId("fix-name").value.trim()) { byId("fix-msg").textContent = "A title needs a name."; return; }
+    var body = { title: fixTitle() };
+    if (isVideo(current.novel)) body.kind = byId("fix-kind").value;
+    fixSend("/novel/" + current.novel.id + "/fix", { method: "PATCH", body: JSON.stringify(body) });
+  });
+  byId("fix-poster").addEventListener("click", function () {
+    var body = { title: fixTitle(), kind: byId("fix-kind").value, find_poster: true };
+    fixSend("/novel/" + current.novel.id + "/fix", { method: "PATCH", body: JSON.stringify(body) });
+  });
+  byId("fix-file-btn").addEventListener("click", function () { byId("fix-file").click(); });
+  byId("fix-file").addEventListener("change", function () {
+    var file = this.files && this.files[0];
+    if (file) fixSend("/novel/" + current.novel.id + "/cover", { method: "PUT", body: file });
+    this.value = "";
+  });
+
   function openNovel(novel) {
+    byId("fix-box").classList.add("hidden");
     current = { novel: novel, chapters: [], offset: 0, chapterId: null };
     var anime = isVideo(novel);
     els["novel-completeness"].textContent = "Checking what is on disk…";

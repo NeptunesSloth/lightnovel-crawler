@@ -4,7 +4,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Path, Query, Request, Security
+from fastapi import APIRouter, Body, Path, Query, Request, Security
 from fastapi.responses import Response
 import sqlmodel as sq
 
@@ -342,6 +342,39 @@ def get_novel(
     if language:
         ctx.activity.record(user.id, ActivityType.NOVEL_TRANSLATION, novel_id)
     return ctx.novels.get(novel_id, language)
+
+
+@router.patch("/{novel_id}/fix", summary="Put a wrong match right: name and year, kind, poster")
+def fix_novel(
+    novel_id: str = Path(),
+    title: Optional[str] = Body(default=None, embed=True),
+    kind: Optional[str] = Body(default=None, embed=True),
+    find_poster: bool = Body(default=False, embed=True),
+    user: User = Security(ensure_admin),
+) -> Novel:
+    from ...services import novel_fix
+
+    try:
+        return novel_fix.fix(novel_id, title=title, kind=kind, find_poster=find_poster)
+    except ValueError as error:
+        raise ServerError(422, str(error)) from error
+
+
+@router.put("/{novel_id}/cover", summary="Use a picture from this computer as the cover")
+async def put_novel_cover(
+    request: Request,
+    novel_id: str = Path(),
+    user: User = Security(ensure_admin),
+) -> Novel:
+    from ...services import novel_fix
+
+    picture = await request.body()
+    if not picture or len(picture) > 30 * 1024 * 1024:
+        raise ServerError(422, "Choose a picture of up to 30 MB")
+    try:
+        return novel_fix.fix(novel_id, picture=picture)
+    except ValueError as error:
+        raise ServerError(422, str(error)) from error
 
 
 @router.post(

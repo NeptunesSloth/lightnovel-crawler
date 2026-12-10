@@ -1,0 +1,86 @@
+"""Put a wrong match right: a title's name (with its year), its kind, its poster.
+
+The poster look-up and the reading of folder names guess, and sometimes guess
+wrong. What is put right here is kept in ``extra["fixed"]``, so a later refresh
+from the title's site does not undo it.
+"""
+
+import io
+from threading import Event
+from typing import Any, Dict, List, Optional
+
+from ..context import ctx
+from ..dao import Novel
+
+# a video title's kind is one of its tags (the Reader reads it from them)
+KINDS = {"movie": "Movie", "tv": "TV Show", "anime": "Anime"}
+
+
+def with_kind(tags: List[str], kind: str) -> List[str]:
+    """``tags`` with ``kind``'s tag in place of any other kind's."""
+    kinds = {name.lower() for name in KINDS.values()}
+    return [KINDS[kind]] + [tag for tag in tags if str(tag).lower() not in kinds]
+
+
+def keep_fixes(novel: Novel) -> None:
+    """Apply what was put right to ``novel`` again (after a refresh from its site)."""
+    fixed: Dict[str, Any] = (novel.extra or {}).get("fixed") or {}
+    if fixed.get("title"):
+        novel.title = fixed["title"]
+    if fixed.get("kind") in KINDS:
+        novel.tags = with_kind(list(novel.tags or []), fixed["kind"])
+
+
+def has_own_cover(novel: Novel) -> bool:
+    return bool(((novel.extra or {}).get("fixed") or {}).get("cover"))
+
+
+def save_cover(novel: Novel, picture: bytes) -> None:
+    """Keep ``picture`` (any format Pillow reads) as the title's cover."""
+    from PIL import Image
+
+    try:
+        image = Image.open(io.BytesIO(picture))
+        image.load()
+    except Exception as error:
+        raise ValueError("That file is not a picture") from error
+    out = io.BytesIO()
+    image.convert("RGB").save(out, "JPEG", quality=90)
+    ctx.files.save(novel.cover_file, out.getvalue())
+
+
+def fix(
+    novel_id: str,
+    title: Optional[str] = None,
+    kind: Optional[str] = None,
+    picture: Optional[bytes] = None,
+    find_poster: bool = False,
+    signal: Optional[Event] = None,
+) -> Novel:
+    novel = ctx.novels.get(novel_id)
+    fixed: Dict[str, Any] = dict((novel.extra or {}).get("fixed") or {})
+    if title is not None:
+        title = " ".join(title.split())
+        if not title:
+            raise ValueError("A title needs a name")
+        fixed["title"] = title
+    if kind is not None:
+        if kind not in KINDS:
+            raise ValueError(f"Not a kind: {kind}")
+        fixed["kind"] = kind
+    if picture is None and find_poster:
+        from . import posters
+
+        show = (fixed.get("kind") or "") != "movie"
+        picture = posters.fetch(fixed.get("title") or novel.title, show, signal)
+        if not picture:
+            raise ValueError("No poster was found under that name and year")
+    if picture is not None:
+        save_cover(novel, picture)
+        fixed["cover"] = True
+    novel.extra = {**(novel.extra or {}), "fixed": fixed}
+    keep_fixes(novel)
+    with ctx.db.session() as sess:
+        sess.merge(novel)
+        sess.commit()
+    return ctx.novels.get(novel_id)
