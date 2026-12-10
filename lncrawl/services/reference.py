@@ -60,7 +60,7 @@ def _archive(book: str) -> Any:
     with _lock:
         known = _open.get(book)
         if known is None or known[0] != stamp:
-            known = (stamp, Archive(str(file)))
+            known = (stamp, Archive(file))
             _open[book] = known
         return known[1]
 
