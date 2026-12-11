@@ -888,7 +888,7 @@ def deployment_check(user: User = Security(ensure_admin)) -> Dict[str, Any]:
 
     from ...dao import Job, Novel
     from ...enums import JobStatus
-    from ...services import hls, mirror, offline, reference, unfinished
+    from ...services import hls, mirror, offline, unfinished
     from ...services.binder.calibre import has_local_calibre
 
     found = unfinished.find()
@@ -918,7 +918,6 @@ def deployment_check(user: User = Security(ensure_admin)) -> Dict[str, Any]:
         "free": free,
         "second_copy": bool(copy.get("folder")),
         "second_copy_last": copy.get("last"),
-        "reference_books": len(reference.books()),
     }
 
 

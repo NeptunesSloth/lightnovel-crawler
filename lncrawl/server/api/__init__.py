@@ -15,7 +15,6 @@ from .libraries import router as library
 from .lsp import router as lsp
 from .meta import router as metadata
 from .novels import router as novel
-from .reference import router as reference
 from .settings import router as settings
 from .small_video import router as small_video
 from .sources import router as sources
@@ -30,8 +29,6 @@ router = APIRouter()
 router.include_router(lsp, tags=["LSP"])
 # the player asks for these itself, with the token in the address (checked there)
 router.include_router(small_video, prefix="/small-video", tags=["Small video"])
-
-router.include_router(reference, prefix="/reference", tags=["Reference"])
 
 router.include_router(
     auth,

@@ -17,7 +17,7 @@ import unittest
 
 _INLINE_SCRIPT = re.compile(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", re.S)
 _SERVER = Path(__file__).resolve().parents[1] / "lncrawl" / "server"
-_PAGES = ("app.py", "downloads.py", "reader.py", "reference.py", "tools.py")
+_PAGES = ("app.py", "downloads.py", "reader.py", "tools.py")
 
 
 def inline_scripts():
