@@ -264,6 +264,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
   #games-list { list-style: none; padding: 0; }
   #games-list li { margin: 12px 0; }
   #games-list button { margin: 6px 8px 0 0; }
+  #watch-list, #watch-recent { list-style: none; padding: 0; }
+  #watch-list li, #watch-recent li { margin: 8px 0; }
+  #watch-list button { margin-left: 8px; }
   .log-err { color: var(--rose); }
   .log-info { color: var(--sky); }
   .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; }
@@ -414,6 +417,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   <button class="go secondary" data-go="space">Space<small>What it takes, making it smaller</small></button>
   <button class="go secondary" data-go="offline">No internet<small>Ready to go offline, phones, other devices</small></button>
   <button class="go secondary" data-go="games">Games<small>DRM-free games, ready for no signal</small></button>
+  <button class="go secondary" data-go="watch">Watched folders<small>Add what your downloads folder gets, by itself</small></button>
   <button class="go secondary" data-go="repair">Repair a novel<small>Fill in missing chapters</small></button>
   <button class="go secondary" data-go="alerts">Alerts<small>Tell me when a download ends</small></button>
   <div class="rule"></div>
@@ -1129,6 +1133,24 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <button id="notify-save">Save alerts</button>
   </section>
 
+  <section class="pane" data-pane="watch">
+    <h2>Watched folders</h2>
+    <p class="hint">Choose the folder your download program saves into. Every minute the app
+      looks in it: each film, show, album, audiobook or comic that has finished arriving is added
+      to the library, and films and shows get their details when there is signal. Your files
+      stay where they are.</p>
+    <label for="watch-path">The folder</label>
+    <div class="row picker-row">
+      <input id="watch-path" type="text" placeholder="e.g. D:\\Downloads" />
+      <button type="button" class="secondary browse" data-for="watch-path">A folder…</button>
+      <button id="watch-add" class="secondary" style="margin-top:0">Watch</button>
+    </div>
+    <p class="muted" id="watch-text" aria-live="polite"></p>
+    <ul id="watch-list"></ul>
+    <h3>Added lately</h3>
+    <ul id="watch-recent"></ul>
+  </section>
+
   <section class="pane" data-pane="games">
     <h2>Games on this computer</h2>
     <p class="hint">DRM-free games (GOG, itch.io, Humble) play with no signal. Choose the folder of
@@ -1271,7 +1293,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
 
   // ---- the menu: one task on screen at a time ----
-  var PANES = ["download", "pick", "browse", "import", "zip", "library", "space", "offline", "games", "repair", "alerts"];
+  var PANES = ["download", "pick", "browse", "import", "zip", "library", "space", "offline", "games", "watch", "repair", "alerts"];
   function showPane(name) {
     if (PANES.indexOf(name) < 0) name = "download";
     document.querySelectorAll(".pane[data-pane]").forEach(function (pane) {
@@ -1288,6 +1310,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (name === "space" && token()) { loadStorage(); loadWebp(); }
     if (name === "offline" && token()) { loadDeploy(); loadDevices(); loadGrab(); }
     if (name === "games" && token()) loadGames();
+    if (name === "watch" && token()) loadWatch();
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2820,6 +2843,45 @@ _TOOLS_HTML = """<!DOCTYPE html>
     api("/admin/games", { method: "POST", body: JSON.stringify({ path: path }) })
       .then(function (r) { log(r.added + " game(s) added.", "log-ok"); showGames(r.games); })
       .catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
+  });
+
+  // Watched folders
+  function showWatch(st) {
+    var list = document.getElementById("watch-list");
+    list.innerHTML = "";
+    document.getElementById("watch-text").textContent = st.folders.length
+      ? "Looking in " + st.folders.length + " folder(s) every minute while the app is open." : "No folder watched yet.";
+    st.folders.forEach(function (f) {
+      var li = document.createElement("li");
+      var name = document.createElement("strong"); name.textContent = f;
+      var drop = document.createElement("button"); drop.className = "secondary"; drop.textContent = "Stop watching";
+      drop.addEventListener("click", function () {
+        api("/admin/watch", { method: "DELETE", body: JSON.stringify({ path: f }) }).then(showWatch);
+      });
+      li.appendChild(name); li.appendChild(drop);
+      list.appendChild(li);
+    });
+    var recent = document.getElementById("watch-recent");
+    recent.innerHTML = "";
+    if (!st.recent.length) { var none = document.createElement("li"); none.className = "muted"; none.textContent = "Nothing yet."; recent.appendChild(none); }
+    st.recent.forEach(function (r) {
+      var li = document.createElement("li");
+      var what = [["videos", "film/show"], ["audio", "album"], ["comics", "comic series"]]
+        .filter(function (k) { return r[k[0]] !== undefined; })
+        .map(function (k) { return r[k[0]] + " " + k[1] + "(s)"; }).join(", ");
+      li.textContent = new Date(r.at * 1000).toLocaleString() + " · " + r.name + " · "
+        + (r.error ? "⚠ could not add: " + r.error : "✓ " + what);
+      recent.appendChild(li);
+    });
+  }
+  function loadWatch() { api("/admin/watch", { method: "GET" }).then(showWatch).catch(function () {}); }
+  document.getElementById("watch-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("watch-path").value.trim();
+    if (!path) { log("Choose the folder first.", "log-err"); return; }
+    api("/admin/watch", { method: "POST", body: JSON.stringify({ path: path }) })
+      .then(function (st) { log("Watching " + path + ".", "log-ok"); showWatch(st); })
+      .catch(function (e) { log("Could not watch it: " + e.message, "log-err"); });
   });
 
   // Comics on this computer

@@ -89,8 +89,14 @@ async def lifespan(_app: FastAPI):
         from ..services import mirror
 
         mirror.watch()  # the second copy of the library, once a day while its drive is in
+        from ..services import watch_folders
+
+        watch_folders.watch()  # download folders: add what lands in them
         yield
     finally:
+        from ..services import watch_folders
+
+        watch_folders.stop()
         ctx.destroy()
 
 

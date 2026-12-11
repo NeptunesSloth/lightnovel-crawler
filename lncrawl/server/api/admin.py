@@ -1048,6 +1048,32 @@ def import_comics(
         raise ServerError(400, str(error)) from error
 
 
+@router.get("/watch", summary="The download folders being watched, and what was added lately")
+def watch_list(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import watch_folders
+
+    return watch_folders.status()
+
+
+@router.post("/watch", summary="Watch a download folder: add what lands in it")
+def watch_add(path: str = Body(embed=True), user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import watch_folders
+
+    try:
+        return watch_folders.add(Path(path.strip()).expanduser())
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.delete("/watch", summary="Stop watching a folder (its files stay)")
+def watch_remove(
+    path: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, Any]:
+    from ...services import watch_folders
+
+    return watch_folders.remove(path)
+
+
 @router.get("/iphone", summary="How getting videos ready for the iPhone is going")
 def iphone_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import iphone
