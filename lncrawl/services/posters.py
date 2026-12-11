@@ -36,6 +36,12 @@ def _name_and_year(title: str) -> Tuple[str, str]:
 
 def poster_url(title: str, show: bool, signal: Optional[Event] = None) -> Optional[str]:
     """The address of the poster of the film (or show) named ``title``, if one is known."""
+    found = imdb_id(title, show, signal)
+    return POSTER.format(id=found) if found else None
+
+
+def imdb_id(title: str, show: bool, signal: Optional[Event] = None) -> Optional[str]:
+    """The IMDb id of the film (or show) named ``title``, as Cinemeta knows it."""
     name, year = _name_and_year(title)
     if not _words(name):
         return None
@@ -53,7 +59,7 @@ def poster_url(title: str, show: bool, signal: Optional[Event] = None) -> Option
             continue
         imdb = str(meta.get("imdb_id") or meta.get("id") or "")
         if imdb.startswith("tt"):
-            return POSTER.format(id=imdb)
+            return imdb
     return None
 
 

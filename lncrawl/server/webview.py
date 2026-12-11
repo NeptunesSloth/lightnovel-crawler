@@ -172,7 +172,8 @@ def _build_url(host: str, port: int) -> str:
         expiry_minutes=100 * 365 * 24 * 60,  # 100 years
         scopes=[UserRole.LOCAL],
     )
-    return f"http://{host}:{port}/?authToken={token}"
+    # the Reader first: it is what the app is opened for; Tools and the rest are linked from it
+    return f"http://{host}:{port}/reader?authToken={token}"
 
 
 def _page_target(host: str, cdp_port: int) -> str:
