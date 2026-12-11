@@ -23,6 +23,7 @@ from bs4 import BeautifulSoup
 from ..context import ctx
 from ..dao import Chapter
 from .hls import ffmpeg
+from .iphone import itunes_folder
 
 logger = logging.getLogger(__name__)
 
@@ -129,18 +130,6 @@ def _join(
     part = out.with_name(f"{out.stem}.part.m4b")
     subprocess.run([*command, "-f", "mp4", str(part)], check=True, capture_output=True)
     part.replace(out)
-
-
-def itunes_folder() -> Optional[Path]:
-    """iTunes' (or the Apple Music app's) folder that adds whatever is put in it."""
-    music = Path.home() / "Music"
-    for folder in (
-        music / "iTunes" / "iTunes Media" / "Automatically Add to iTunes",
-        music / "Apple Music" / "Media" / "Automatically Add to Music",
-    ):
-        if folder.is_dir():
-            return folder
-    return None
 
 
 def folder() -> Path:

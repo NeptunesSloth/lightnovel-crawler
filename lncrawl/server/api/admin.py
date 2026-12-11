@@ -951,6 +951,21 @@ def swap_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     return swap.status()
 
 
+@router.get("/iphone", summary="How getting videos ready for the iPhone is going")
+def iphone_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import iphone
+
+    return {**iphone.status(), "has_itunes": iphone.itunes_folder() is not None}
+
+
+@router.delete("/iphone", summary="Stop getting videos ready for the iPhone")
+def iphone_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import iphone
+
+    iphone.stop()
+    return iphone.status()
+
+
 @router.get("/audiobook", summary="How making an audiobook is going")
 def audiobook_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import audiobook

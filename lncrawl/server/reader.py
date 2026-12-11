@@ -632,6 +632,7 @@ _READER_HTML = """<!DOCTYPE html>
       <button id="offline-btn" class="secondary" title="Keep chapters on this device to read without a connection">⬇ Save for offline</button>
       <button id="names-btn" class="secondary hidden" title="Name the episodes and get season posters from TVmaze (needs a connection)">🏷 Get episode names</button>
       <button id="fix-btn" class="secondary" title="Wrong film, show or poster? Change the name, year, kind or poster">✎ Fix details</button>
+      <button id="ip-btn" class="secondary hidden" title="Put this on your iPhone over its cable, through iTunes (plays in the TV app)">📲 Send to iPhone</button>
       <button id="ab-btn" class="secondary hidden" title="Read chapters aloud into an audiobook for your iPhone (no internet needed)">🎧 Audiobook</button>
       <span id="offline-msg" class="muted"></span>
     </div>
@@ -3648,6 +3649,7 @@ _READER_HTML = """<!DOCTYPE html>
     els["getch-btn"].classList.toggle("hidden", !detailsOnly(novel));
     byId("names-btn").classList.toggle("hidden", !anime || isMovie(novel));
     byId("ab-btn").classList.toggle("hidden", isVideo(novel) || !!novel.manga);
+    byId("ip-btn").classList.toggle("hidden", !isVideo(novel));
     byId("ab-box").classList.add("hidden");
     els["offline-msg"].textContent = "";
     els["getch-btn"].disabled = false;
@@ -3718,6 +3720,29 @@ _READER_HTML = """<!DOCTYPE html>
       .catch(function () { mine.volumes = []; })
       .then(function () { if (current === mine) loadChapters(); });
   }
+  var ipTimer = null;
+  function ipShow(st) {
+    var where = st.itunes ? " Added to iTunes: plug in the iPhone and sync (it shows in the TV app)."
+      : " Saved in " + st.folder + ". Install iTunes, add these files to it, then plug in the iPhone and sync.";
+    els["offline-msg"].textContent = st.error ? "Could not send it: " + st.error
+      : st.running ? "Getting " + st.title + " ready for the iPhone: " + st.done + " of " + (st.total || "?") +
+        (st.converted ? " (converting the ones an iPhone can't play; this is slow)" : "") + "…"
+      : st.done ? st.done + " video" + (st.done === 1 ? "" : "s") + " of " + st.title + " ready." + where
+      : "";
+    if (st.running && !ipTimer) ipTimer = setInterval(ipPoll, 3000);
+    if (!st.running && ipTimer) { clearInterval(ipTimer); ipTimer = null; }
+  }
+  function ipPoll() { api("/admin/iphone").then(ipShow).catch(function () {}); }
+  function sendToIphone(novelId, serials) {
+    els["offline-msg"].textContent = "Starting…";
+    api("/novel/" + novelId + "/iphone", { method: "POST", body: JSON.stringify({ serials: serials }) })
+      .then(ipShow).catch(function (e) { els["offline-msg"].textContent = e.message; });
+  }
+  byId("ip-btn").addEventListener("click", function () {
+    var n = current.novel;
+    if (!isMovie(n) && !confirm("Send every downloaded episode of " + n.title + " to the iPhone? To send one, use the link under it.")) return;
+    sendToIphone(n.id, null);
+  });
   var abTimer = null;
   function abShow(st) {
     var msg = st.error ? "Could not make it: " + st.error
@@ -4095,6 +4120,14 @@ _READER_HTML = """<!DOCTYPE html>
       save.appendChild(a);
     });
     save.title = "Keeps the video in your phone's Downloads (Files on iPhone), to play there with no Wi-Fi or data. VLC also shows the subtitles saved beside it.";
+    if (serial && !isMovie(novel)) {
+      var ip = document.createElement("a");
+      ip.href = "#"; ip.textContent = "📲 Send to iPhone (cable)";
+      ip.title = "Through iTunes: plays in the iPhone's TV app, with its subtitles";
+      ip.addEventListener("click", function (ev) { ev.preventDefault(); sendToIphone(novel.id, [Number(serial)]); });
+      save.appendChild(document.createTextNode(" · "));
+      save.appendChild(ip);
+    }
     if (video.parentNode) video.parentNode.insertBefore(save, video.nextSibling);
     // Smaller video: made at 480 lines as it plays, for mobile data (about a quarter of the size)
     if (serial) {

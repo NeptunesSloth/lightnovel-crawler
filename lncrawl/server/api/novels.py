@@ -389,6 +389,20 @@ def make_audiobook(
         raise ServerError(400, str(error)) from error
 
 
+@router.post("/{novel_id}/iphone", summary="Get a film or a show's episodes ready for the iPhone")
+def send_to_iphone(
+    novel_id: str = Path(),
+    serials: Optional[List[int]] = Body(default=None, embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import iphone
+
+    try:
+        return iphone.start(novel_id, serials)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.put("/{novel_id}/cover", summary="Use a picture from this computer as the cover")
 async def put_novel_cover(
     request: Request,
