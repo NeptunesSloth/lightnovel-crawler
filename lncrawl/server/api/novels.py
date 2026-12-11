@@ -374,6 +374,21 @@ def name_episodes(novel_id: str = Path(), user: User = Security(ensure_admin)) -
         raise ServerError(502, f"TVmaze could not be reached: {error}") from error
 
 
+@router.post("/{novel_id}/audiobook", summary="Read chapters aloud into an audiobook (.m4b)")
+def make_audiobook(
+    novel_id: str = Path(),
+    first: int = Body(default=1, embed=True),
+    count: int = Body(default=20, embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import audiobook
+
+    try:
+        return audiobook.start(novel_id, first, count)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.put("/{novel_id}/cover", summary="Use a picture from this computer as the cover")
 async def put_novel_cover(
     request: Request,

@@ -951,6 +951,29 @@ def swap_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     return swap.status()
 
 
+@router.get("/audiobook", summary="How making an audiobook is going")
+def audiobook_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import audiobook
+
+    return audiobook.status()
+
+
+@router.delete("/audiobook", summary="Stop making the audiobook")
+def audiobook_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import audiobook
+
+    audiobook.stop()
+    return audiobook.status()
+
+
+@router.post("/audiobook/folder", summary="Open the folder the audiobooks are saved in")
+def audiobook_folder(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import audiobook
+
+    audiobook.show_folder()
+    return {"folder": str(audiobook.folder())}
+
+
 @router.get("/grab-all", summary="How grabbing everything while there is a connection is going")
 def grab_all_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import grab_all

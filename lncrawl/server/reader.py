@@ -632,6 +632,7 @@ _READER_HTML = """<!DOCTYPE html>
       <button id="offline-btn" class="secondary" title="Keep chapters on this device to read without a connection">⬇ Save for offline</button>
       <button id="names-btn" class="secondary hidden" title="Name the episodes and get season posters from TVmaze (needs a connection)">🏷 Get episode names</button>
       <button id="fix-btn" class="secondary" title="Wrong film, show or poster? Change the name, year, kind or poster">✎ Fix details</button>
+      <button id="ab-btn" class="secondary hidden" title="Read chapters aloud into an audiobook for your iPhone (no internet needed)">🎧 Audiobook</button>
       <span id="offline-msg" class="muted"></span>
     </div>
     <div id="fix-box" class="card hidden" style="margin:10px 0">
@@ -647,6 +648,19 @@ _READER_HTML = """<!DOCTYPE html>
       <input id="fix-file" type="file" accept="image/*" class="hidden" aria-label="Picture to use as the cover" />
       <button id="fix-close" class="secondary">Close</button>
       <p class="muted" id="fix-msg" aria-live="polite"></p>
+    </div>
+    <div id="ab-box" class="card hidden" style="margin:10px 0">
+      <div class="shelf-title">🎧 Audiobook for your iPhone</div>
+      <p class="muted">This computer reads the downloaded chapters aloud and saves them as one audiobook,
+        with a mark at each chapter. If iTunes is installed it is added there: plug in the iPhone,
+        sync, and it is under Audiobooks in the Books app.</p>
+      <div class="fix-row"><label for="ab-first">From chapter</label> <input id="ab-first" type="number" min="1" inputmode="numeric" style="width:90px" /></div>
+      <div class="fix-row"><label for="ab-count">How many</label> <input id="ab-count" type="number" min="1" max="200" value="20" inputmode="numeric" style="width:90px" /></div>
+      <button id="ab-go" class="primary">Make it</button>
+      <button id="ab-stop" class="secondary hidden">Stop</button>
+      <button id="ab-folder" class="secondary">Open the folder</button>
+      <button id="ab-close" class="secondary">Close</button>
+      <p class="muted" id="ab-msg" aria-live="polite"></p>
     </div>
     <div id="shelf-box" class="tags hidden"></div>
     <span class="muted hidden" id="heal-msg" style="margin-left:8px"></span>
@@ -3633,6 +3647,8 @@ _READER_HTML = """<!DOCTYPE html>
     els["repair-download"].classList.toggle("hidden", !repairedArtifacts[novel.id]);
     els["getch-btn"].classList.toggle("hidden", !detailsOnly(novel));
     byId("names-btn").classList.toggle("hidden", !anime || isMovie(novel));
+    byId("ab-btn").classList.toggle("hidden", isVideo(novel) || !!novel.manga);
+    byId("ab-box").classList.add("hidden");
     els["offline-msg"].textContent = "";
     els["getch-btn"].disabled = false;
     var unit = anime ? "episode" : "chapter", thing = isMovie(novel) ? "film" : anime ? "show" : novel.manga ? "comic" : "novel";
@@ -3702,6 +3718,37 @@ _READER_HTML = """<!DOCTYPE html>
       .catch(function () { mine.volumes = []; })
       .then(function () { if (current === mine) loadChapters(); });
   }
+  var abTimer = null;
+  function abShow(st) {
+    var msg = st.error ? "Could not make it: " + st.error
+      : st.running ? "Reading " + st.title + " aloud: " + st.done + " of " + st.total + " chapters…"
+      : st.file ? "Saved: " + st.file + (st.itunes ? ". Added to iTunes: plug in the iPhone and sync."
+        : ". iTunes is not installed: install it (or Apple Devices), add this file to it, and sync the iPhone.")
+      : "";
+    byId("ab-msg").textContent = msg;
+    byId("ab-go").disabled = !!st.running;
+    byId("ab-stop").classList.toggle("hidden", !st.running);
+    if (st.running && !abTimer) abTimer = setInterval(abPoll, 3000);
+    if (!st.running && abTimer) { clearInterval(abTimer); abTimer = null; }
+  }
+  function abPoll() { api("/admin/audiobook").then(abShow).catch(function () {}); }
+  byId("ab-btn").addEventListener("click", function () {
+    var box = byId("ab-box");
+    if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
+    var pos = posOf(current.novel.id);
+    byId("ab-first").value = (pos && pos.serial) || 1;
+    box.classList.remove("hidden");
+    abPoll();
+  });
+  byId("ab-close").addEventListener("click", function () { byId("ab-box").classList.add("hidden"); });
+  byId("ab-stop").addEventListener("click", function () { api("/admin/audiobook", { method: "DELETE" }).then(abShow).catch(function () {}); });
+  byId("ab-folder").addEventListener("click", function () { api("/admin/audiobook/folder", { method: "POST" }).catch(function (e) { byId("ab-msg").textContent = e.message; }); });
+  byId("ab-go").addEventListener("click", function () {
+    var body = { first: Number(byId("ab-first").value) || 1, count: Number(byId("ab-count").value) || 20 };
+    byId("ab-msg").textContent = "Starting…";
+    api("/novel/" + current.novel.id + "/audiobook", { method: "POST", body: JSON.stringify(body) })
+      .then(abShow).catch(function (e) { byId("ab-msg").textContent = e.message; });
+  });
   byId("names-btn").addEventListener("click", function () {
     var btn = this, mine = current;
     btn.disabled = true; els["offline-msg"].textContent = "Looking up episode names…";
