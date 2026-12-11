@@ -1,0 +1,132 @@
+"""Everything that needs a connection, in one go, while there is one.
+
+A newer yt-dlp, the covers the app had to draw, episode names and season
+posters for shows, and every chapter not downloaded yet (as much as fits on the
+drive). Each step goes on if one before it fails: with signal for an hour, get
+as much as can be got.
+"""
+
+import logging
+import threading
+import time
+from typing import Any, Dict, List
+
+import sqlmodel as sq
+
+from ..context import ctx
+from ..dao import Chapter, Novel, User
+from . import covers, deploy_plan, episode_names, offline, unfinished, ytdlp_update
+
+logger = logging.getLogger(__name__)
+
+_lock = threading.Lock()
+_state: Dict[str, Any] = {"running": False, "step": "", "steps": {}}
+
+
+def status() -> Dict[str, Any]:
+    with _lock:
+        return {**_state, "steps": dict(_state["steps"])}
+
+
+def _say(step: str, text: str) -> None:
+    with _lock:
+        _state["steps"][step] = text
+
+
+def _shows_unnamed() -> List[str]:
+    """Shows with an episode still called only "Episode N"."""
+    with ctx.db.session() as sess:
+        titles = sess.exec(sq.select(Chapter.novel_id, Chapter.title)).all()
+        shows = [n for n in sess.exec(sq.select(Novel)).all() if episode_names.is_show(n)]
+    unnamed = {nid for nid, title in titles if episode_names._RE_UNNAMED.match(title or "")}
+    return [show.id for show in shows if show.id in unnamed]
+
+
+def _downloads(user: User) -> None:
+    # every kind, as long as there is time; the drive's free space is the limit
+    plan = deploy_plan.plan(10**4, 24, list(deploy_plan.KINDS), adult=True)
+    ids, urls, domains = unfinished._kept_by_downloads()
+    todo = [
+        item["url"]
+        for item in plan["items"]
+        if item["id"] not in ids
+        and item["url"] not in urls
+        and unfinished._domain(item["url"]) not in domains  # already downloading
+    ]
+    if not todo:
+        _say("downloads", "Nothing left to download" + _left_out(plan) + ".")
+        return
+    jobs = ctx.jobs.bulk_download(user, todo)
+    _say(
+        "downloads",
+        f"{len(todo)} title(s) queued in {len(jobs)} download(s): about "
+        f"{plan['hours']} hours, {plan['bytes'] / 1024**3:.1f} GB{_left_out(plan)}. "
+        "Watch them on the Jobs page.",
+    )
+
+
+def _left_out(plan: Dict[str, Any]) -> str:
+    return f"; {plan['too_big']} left out for want of room" if plan["too_big"] else ""
+
+
+def _run(user: User) -> None:
+    def step(name: str, work: Any) -> None:
+        with _lock:
+            _state["step"] = name
+        try:
+            work()
+        except Exception as error:
+            logger.warning(f"Grab everything, {name}: {error}")
+            _say(name, f"Failed: {str(error)[:200]}")
+
+    def ytdlp() -> None:
+        got = ytdlp_update.update()
+        _say("ytdlp", f"Got {got}; it is used from the next start." if got else "Up to date.")
+
+    def cover_pass() -> None:
+        count = int(covers.find()["count"])
+        if not count:
+            _say("covers", "None missing.")
+            return
+        covers.start(user.id)
+        _say("covers", f"Fetching {count} in the background.")
+
+    def names() -> None:
+        shows = _shows_unnamed()
+        if not shows:
+            _say("names", "No show is missing them.")
+            return
+        named = failed = 0
+        for index, novel_id in enumerate(shows):
+            _say("names", f"{index} of {len(shows)} show(s) looked up…")
+            try:
+                named += episode_names.add(novel_id)["named"]
+            except Exception:
+                failed += 1  # TVmaze does not know it: nothing to do with no name
+            time.sleep(0.5)  # TVmaze allows 20 calls in 10 seconds
+        _say(
+            "names",
+            f"{named} episode(s) named in {len(shows)} show(s)"
+            + (f"; {failed} not found on TVmaze" if failed else "")
+            + ".",
+        )
+
+    try:
+        step("ytdlp", ytdlp)
+        step("covers", cover_pass)
+        step("names", names)
+        step("downloads", lambda: _downloads(user))
+    finally:
+        with _lock:
+            _state.update(running=False, step="")
+
+
+def start(user: User) -> Dict[str, Any]:
+    if offline.is_on():
+        raise ValueError("Offline mode is on: turn it off first")
+    with _lock:
+        if _state["running"]:
+            return status()
+        _state.update(running=True, step="", steps={})
+    threading.Thread(target=_run, args=(user,), daemon=True, name="grab-all").start()
+    return status()

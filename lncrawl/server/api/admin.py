@@ -952,6 +952,23 @@ def swap_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     return swap.status()
 
 
+@router.get("/grab-all", summary="How grabbing everything while there is a connection is going")
+def grab_all_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import grab_all
+
+    return grab_all.status()
+
+
+@router.post("/grab-all", summary="Get everything that needs a connection, in one go")
+def grab_all_start(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import grab_all
+
+    try:
+        return grab_all.start(user)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.post("/deploy-plan", summary="Plan what to fetch to fill a deployment")
 def deploy_plan(
     months: float = Body(default=6),

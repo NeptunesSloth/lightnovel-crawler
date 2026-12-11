@@ -1006,6 +1006,17 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <button id="deploy-check" class="secondary" style="margin-top:0">Check again</button>
 
     </details>
+    <details class="fold" id="fold-grab" open>
+      <summary>Grab everything while you have signal</summary>
+    <p class="hint">One press gets all that needs a connection: a newer yt-dlp, missing covers
+      and posters, episode names for shows, then every chapter and episode not downloaded yet,
+      as much as fits on the drive. Leave the app running while there is signal.</p>
+    <div class="row">
+      <button id="grab-go" style="margin-top:0">Grab everything</button>
+    </div>
+    <ul id="grab-list" aria-live="polite"></ul>
+
+    </details>
     <details class="fold" id="fold-plan">
       <summary>Plan what to fetch before you go</summary>
     <p class="hint">Picks whole titles not fully downloaded yet to fill the time away: what you
@@ -1214,7 +1225,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (name === "zip" && token()) loadZipTitles();
     if (name === "library" && token()) { loadMove(); loadPlaces(); loadBooks(); loadMirror(); loadTakeIn(); loadSwap(); }
     if (name === "space" && token()) { loadStorage(); loadWebp(); }
-    if (name === "offline" && token()) { loadDeploy(); loadDevices(); }
+    if (name === "offline" && token()) { loadDeploy(); loadDevices(); loadGrab(); }
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2934,6 +2945,33 @@ _TOOLS_HTML = """<!DOCTYPE html>
       list.appendChild(li);
     });
   }
+  // ---- Grab everything while you have signal ----
+  var grabTimer = null;
+  var GRAB_STEPS = [["ytdlp", "yt-dlp"], ["covers", "Covers and posters"], ["names", "Episode names"], ["downloads", "Downloads"]];
+  function showGrab(s) {
+    var list = document.getElementById("grab-list");
+    list.innerHTML = "";
+    if (s.running || Object.keys(s.steps || {}).length) {
+      GRAB_STEPS.forEach(function (step) {
+        var text = (s.steps || {})[step[0]] || (s.step === step[0] ? "Working…" : s.running ? "Waiting." : "Not done.");
+        var li = document.createElement("li");
+        li.textContent = step[1] + ": " + text;
+        if (/^Failed/.test(text)) li.className = "log-err";
+        list.appendChild(li);
+      });
+    }
+    document.getElementById("grab-go").disabled = !!s.running;
+    if (s.running && !grabTimer) grabTimer = setInterval(loadGrab, 2000);
+    if (!s.running && grabTimer) { clearInterval(grabTimer); grabTimer = null; }
+  }
+  function loadGrab() {
+    api("/admin/grab-all", { method: "GET" }).then(showGrab).catch(function () {});
+  }
+  document.getElementById("grab-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    api("/admin/grab-all", { method: "POST" }).then(showGrab)
+      .catch(function (e) { log("Could not start: " + e.message, "log-err"); });
+  });
   // ---- Plan what to fetch before you go ----
   var planned = [];
   var KIND_NAMES = { novel: "novels", manga: "manga", anime: "anime", tv: "TV", movie: "films" };
