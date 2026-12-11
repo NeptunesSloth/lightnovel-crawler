@@ -117,6 +117,52 @@ class IphoneTests(unittest.TestCase):
         self.assertEqual(_probe(out)["format"]["tags"]["media_type"], "9")
         self.assertEqual([p.name for p in out.parent.iterdir()], ["Heat.mp4"])  # no leftovers
 
+    def add_album(self, novel_id: str, tag: str, files: list) -> None:
+        novel = Novel(id=novel_id, title="Ride", url=f"https://audio.local/{novel_id}", tags=[tag])
+        novel.authors = "Band"
+        self.novels[novel_id] = novel
+        audio = self.root / "novels" / novel_id / "audio"
+        audio.mkdir(parents=True)
+        with sq.Session(self.engine) as s:
+            s.add(Novel(id=novel_id, title="Ride", url=novel.url, domain="audio.local", tags=[tag]))
+            for n, suffix in enumerate(files, start=1):
+                s.add(
+                    Chapter(
+                        id=f"{novel_id}-{n}",
+                        novel_id=novel_id,
+                        serial=n,
+                        title=f"Song {n}",
+                        url=f"{novel.url}#{n}",
+                        extra={},
+                    )
+                )
+                subprocess.run(
+                    [str(iphone.ffmpeg()), "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=0.5"]
+                    + [str(audio / f"{n:06d}{suffix}")],
+                    check=True,
+                )
+            s.commit()
+
+    def test_an_album_goes_to_itunes_as_music(self) -> None:
+        itunes = self.root / "Music" / "iTunes" / "iTunes Media" / "Automatically Add to iTunes"
+        itunes.mkdir(parents=True)
+        self.add_album("a1", "Music", [".mp3", ".flac"])
+        state = self.run_send("a1")
+        self.assertEqual((state["error"], state["done"], state["converted"]), ("", 2, 1))
+        names = sorted(p.name for p in itunes.iterdir())
+        self.assertEqual(names, ["Band - Ride - 01 Song 1.m4a", "Band - Ride - 02 Song 2.m4a"])
+        first, second = (_probe(itunes / name) for name in names)
+        self.assertEqual(first["streams"][0]["codec_name"], "mp3")  # copied as it is
+        self.assertEqual(second["streams"][0]["codec_name"], "aac")  # FLAC made AAC
+        tags = second["format"]["tags"]
+        self.assertEqual((tags["album"], tags["artist"], tags["track"]), ("Ride", "Band", "2/2"))
+
+    def test_an_audiobook_goes_as_m4b(self) -> None:
+        self.add_album("b1", "Audiobook", [".mp3"])
+        self.run_send("b1")
+        out = self.root / "exports" / "iphone" / "Band - Ride - 01 Song 1.m4b"
+        self.assertEqual(_probe(out)["format"]["tags"]["media_type"], "2")
+
 
 if __name__ == "__main__":
     unittest.main()

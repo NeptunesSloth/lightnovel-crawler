@@ -112,7 +112,8 @@ def _episodes(novel_id: str, serials: Optional[List[int]]) -> List[Tuple[Chapter
         season = int(seasons.get(chapter.volume_id or "", 1) or 1)
         count[season] = count.get(season, 0) + 1
         if serials is None or chapter.serial in serials:
-            if ctx.files.resolve(video_file(novel_id, chapter.serial)).is_file():
+            has_video = ctx.files.resolve(video_file(novel_id, chapter.serial)).is_file()
+            if has_video or _audio_of(novel_id, chapter.serial) is not None:
                 numbered.append((chapter, season, count[season]))
     return numbered
 
@@ -145,6 +146,61 @@ def _convert(exe: str, video: Path, out: Path, tags: Dict[str, str], cover: Opti
     return not copy
 
 
+def _audio_of(novel_id: str, serial: int) -> Optional[Path]:
+    """A track's (or an audiobook part's) file in the library, whatever its kind."""
+    found = sorted(ctx.files.resolve(f"novels/{novel_id}/audio").glob(f"{serial:06}.*"))
+    return next((f for f in found if not f.name.endswith(".part")), None)
+
+
+def _send_audio(
+    exe: str,
+    novel: Any,
+    episodes: List[Tuple[Chapter, int, int]],
+    book: bool,
+    cover: Optional[Path],
+) -> None:
+    """Each track as an AAC .m4a (an audiobook's parts as .m4b) with its album's tags."""
+    work = folder()
+    work.mkdir(parents=True, exist_ok=True)
+    total = len(episodes)
+    for index, (chapter, _, _) in enumerate(episodes, start=1):
+        if _stop.is_set():
+            break
+        source = _audio_of(novel.id, chapter.serial)
+        if source is None:
+            continue
+        suffix = ".m4b" if book else ".m4a"
+        name = safe_name(f"{novel.authors or ''} - {novel.title} - {index:02d} {chapter.title}")
+        name = f"{name}{suffix}"
+        command = [exe, "-y", "-loglevel", "error", "-i", str(source)]
+        if cover:
+            command += ["-i", str(cover), "-map", "1:v", "-c:v", "mjpeg"]
+            command += ["-disposition:v", "attached_pic"]
+        # AAC is copied; MP3 too (an iPhone plays it inside an MP4); others become AAC
+        copy = source.suffix.lower() in (".m4a", ".m4b", ".aac", ".mp3")
+        command += ["-map", "0:a:0", "-c:a", "copy" if copy else "aac", "-b:a", "192k"]
+        tags = {
+            "title": chapter.title or f"Track {index}",
+            "album": novel.title,
+            "artist": novel.authors or "",
+            "album_artist": novel.authors or "",
+            "track": f"{index}/{total}",
+            "media_type": "2" if book else "1",
+        }
+        for key, value in tags.items():
+            command += ["-metadata", f"{key}={value}"]
+        part = work / f".{name}.making"
+        try:
+            subprocess.run([*command, "-f", "mp4", str(part)], check=True, capture_output=True)
+            where, itunes = hand_over(part, name)
+        finally:
+            part.unlink(missing_ok=True)
+        with _lock:
+            _state["done"] += 1
+            _state["converted"] += int(not copy)
+            _state.update(itunes=itunes, folder=str(where.parent))
+
+
 def _run(novel_id: str, serials: Optional[List[int]]) -> None:
     novel = ctx.novels.get(novel_id)
     try:
@@ -156,6 +212,11 @@ def _run(novel_id: str, serials: Optional[List[int]]) -> None:
         with _lock:
             _state["total"] = len(episodes)
         cover = ctx.files.resolve(novel.cover_file)
+        heard = {str(tag).lower() for tag in novel.tags or []} & {"music", "audiobook"}
+        if heard:
+            book = "audiobook" in heard
+            _send_audio(exe, novel, episodes, book, cover if cover.is_file() else None)
+            return
         work = folder()
         work.mkdir(parents=True, exist_ok=True)
         for chapter, season, number in episodes:

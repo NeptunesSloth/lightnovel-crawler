@@ -696,6 +696,23 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
     <label class="check" title="Frees the space the originals take. Each file is deleted for good (not to the Recycle Bin) only once the library's copy of it is complete; subtitles and posters stay."><input id="videos-delete" type="checkbox" /> Delete the originals once they are in the library</label>
     <button id="videos-add" class="secondary">Add to the library</button>
+    <h3>Music and audiobooks on this computer</h3>
+    <p class="hint">Streaming apps' downloads stop playing after about a month with no signal; these
+      are yours for good. Choose a folder: each album (or book) in it becomes a title, its files the
+      tracks, in order by their tags. Files on the library's own drive are not copied.</p>
+    <label for="audio-path">The folder (or one file)</label>
+    <div class="row picker-row">
+      <input id="audio-path" type="text" placeholder="e.g. D:\\Music or D:\\Audiobooks\\Dune" />
+      <button type="button" class="secondary browse" data-for="audio-path">A folder…</button>
+    </div>
+    <div class="row">
+      <select id="audio-kind" style="flex:0 1 220px" title="What it is">
+        <option value="music" selected>Music</option>
+        <option value="audiobook">Audiobooks</option>
+      </select>
+      <button id="audio-add" class="secondary" style="margin-top:0">Add to the library</button>
+    </div>
+    <p class="muted" id="audio-text" aria-live="polite"></p>
   </section>
 
   <section class="pane" data-pane="zip">
@@ -2701,6 +2718,25 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (note) document.getElementById("picker-note").textContent = note;
   }
   document.getElementById("import-local").addEventListener("click", function () { chooseLocalFile(); });
+
+  // Music and audiobooks on this computer
+  var audioTimer = null;
+  function showAudio(st) {
+    document.getElementById("audio-text").textContent = st.error ? "Could not add them: " + st.error
+      : st.running ? "Adding " + st.done + " of " + (st.titles || "?") + " album(s): " + st.files + " file(s) so far" + (st.current ? " (" + st.current + ")" : "") + "…"
+      : st.titles ? "Added " + st.files + " file(s) in " + st.titles + " title(s)." + (st.failed ? " " + st.failed + " could not be added." : "") + " Find them in the Reader."
+      : "";
+    document.getElementById("audio-add").disabled = !!st.running;
+    if (st.running && !audioTimer) audioTimer = setInterval(function () { api("/admin/import-audio", { method: "GET" }).then(showAudio).catch(function () {}); }, 2000);
+    if (!st.running && audioTimer) { clearInterval(audioTimer); audioTimer = null; }
+  }
+  document.getElementById("audio-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("audio-path").value.trim();
+    if (!path) { log("Choose the folder first.", "log-err"); return; }
+    api("/admin/import-audio", { method: "POST", body: JSON.stringify({ path: path, kind: document.getElementById("audio-kind").value }) })
+      .then(showAudio).catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
+  });
 
   // A film or a show on this computer, added to the library to watch.
   var VIDEOS = ".mp4,.m4v,.mkv,.webm,.avi,.mov,.ts,.wmv,.flv";
