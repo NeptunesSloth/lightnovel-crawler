@@ -991,6 +991,26 @@ def import_audio(
         raise ServerError(400, str(error)) from error
 
 
+@router.get("/import-comics", summary="How adding comics is going")
+def import_comics_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import own_comics
+
+    return own_comics.status()
+
+
+@router.post("/import-comics", summary="Add CBZ and CBR comics from this computer")
+def import_comics(
+    path: str = Body(embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import own_comics
+
+    try:
+        return own_comics.start(Path(path.strip()).expanduser())
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.get("/iphone", summary="How getting videos ready for the iPhone is going")
 def iphone_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import iphone

@@ -713,6 +713,17 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <button id="audio-add" class="secondary" style="margin-top:0">Add to the library</button>
     </div>
     <p class="muted" id="audio-text" aria-live="polite"></p>
+    <h3>Comics on this computer</h3>
+    <p class="hint">Choose a folder of CBZ or CBR files: the issues of each series become one
+      title, in issue order (by the ComicInfo inside each file, else by its name), shelved under
+      Comics in the Reader.</p>
+    <label for="comic-path">The folder (or one file)</label>
+    <div class="row picker-row">
+      <input id="comic-path" type="text" placeholder="e.g. D:\\Comics" />
+      <button type="button" class="secondary browse" data-for="comic-path">A folder…</button>
+      <button id="comic-add" class="secondary" style="margin-top:0">Add to the library</button>
+    </div>
+    <p class="muted" id="comic-text" aria-live="polite"></p>
     <h3>Follow a podcast</h3>
     <p class="hint">Paste the podcast's feed address (its RSS link: the podcast's site, or a
       directory like Podcast Index, shows it). Its newest 10 episodes are downloaded now, and new
@@ -2749,6 +2760,25 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (!path) { log("Choose the folder first.", "log-err"); return; }
     api("/admin/import-audio", { method: "POST", body: JSON.stringify({ path: path, kind: document.getElementById("audio-kind").value }) })
       .then(showAudio).catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
+  });
+
+  // Comics on this computer
+  var comicTimer = null;
+  function showComics(st) {
+    document.getElementById("comic-text").textContent = st.error ? "Could not add them: " + st.error
+      : st.running ? "Adding " + st.done + " of " + (st.titles || "?") + " series: " + st.issues + " issue(s) so far" + (st.current ? " (" + st.current + ")" : "") + "…"
+      : st.titles ? "Added " + st.issues + " issue(s) in " + st.titles + " series." + (st.failed ? " " + st.failed + " could not be added." : "") + " Find them in the Reader under Comics."
+      : "";
+    document.getElementById("comic-add").disabled = !!st.running;
+    if (st.running && !comicTimer) comicTimer = setInterval(function () { api("/admin/import-comics", { method: "GET" }).then(showComics).catch(function () {}); }, 2000);
+    if (!st.running && comicTimer) { clearInterval(comicTimer); comicTimer = null; }
+  }
+  document.getElementById("comic-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("comic-path").value.trim();
+    if (!path) { log("Choose the folder first.", "log-err"); return; }
+    api("/admin/import-comics", { method: "POST", body: JSON.stringify({ path: path }) })
+      .then(showComics).catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
   });
 
   // Podcasts

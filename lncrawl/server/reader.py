@@ -475,6 +475,7 @@ _READER_HTML = """<!DOCTYPE html>
         <option value="manga">Manga (Japanese)</option>
         <option value="manhwa">Manhwa (Korean)</option>
         <option value="manhua">Manhua (Chinese)</option>
+        <option value="western">Comics (Western)</option>
         <option value="music">Music</option>
         <option value="audiobook">Audiobooks</option>
         <option value="podcast">Podcasts</option>
@@ -1231,6 +1232,8 @@ _READER_HTML = """<!DOCTYPE html>
       if (own.indexOf("podcast") >= 0) return "podcast";
       return "novel";
     }
+    // added from this computer's CBZ and CBR files
+    if ((n.tags || []).some(function (t) { return String(t).toLowerCase() === "comic"; })) return "western";
     if (tags.indexOf("manhwa") >= 0) return "manhwa";
     if (tags.indexOf("manhua") >= 0) return "manhua";
     var lang = (n.language || "").toLowerCase().slice(0, 2);
@@ -1557,8 +1560,8 @@ _READER_HTML = """<!DOCTYPE html>
     var tags = (n.tags || []).join(" ").toLowerCase();
     return /(^| )(movie|film)( |$)/.test(tags) || ((n.chapter_count || 0) <= 1 && /\b(movie|film)\b/i.test(n.title || ""));
   }
-  var KIND_NAMES = { anime: "Anime", movie: "Movies", tv: "TV shows", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novels", music: "Music", audiobook: "Audiobooks", podcast: "Podcasts" };
-  var KIND_ONE = { anime: "Anime", movie: "Movie", tv: "TV show", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novel", music: "Album", audiobook: "Audiobook", podcast: "Podcast" };
+  var KIND_NAMES = { anime: "Anime", movie: "Movies", tv: "TV shows", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", western: "Comics", novel: "Light novels", music: "Music", audiobook: "Audiobooks", podcast: "Podcasts" };
+  var KIND_ONE = { anime: "Anime", movie: "Movie", tv: "TV show", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", western: "Comic", novel: "Light novel", music: "Album", audiobook: "Audiobook", podcast: "Podcast" };
   // listened to: its chapters are audio files kept in the library
   function isAudio(n) { var k = mediaType(n || {}); return k === "music" || k === "audiobook" || k === "podcast"; }
   var homeDisk = { storage: null, jobs: null, at: 0 };
@@ -1569,7 +1572,7 @@ _READER_HTML = """<!DOCTYPE html>
     return !!(els["search"].value.trim() || v("lib-kind") || v("lib-dl") || v("lib-tag") || v("lib-shelf") ||
       v("lib-favonly") || v("lib-noch") || lib.cat || lib.manage || lib.everyOne);
   }
-  function homeUnit(n) { return isVideo(n) || mediaType(n) === "podcast" ? "episodes" : mediaType(n) === "music" ? "tracks" : isAudio(n) ? "parts" : "chapters"; }
+  function homeUnit(n) { return isVideo(n) || mediaType(n) === "podcast" ? "episodes" : mediaType(n) === "music" ? "tracks" : isAudio(n) ? "parts" : mediaType(n) === "western" ? "issues" : "chapters"; }
   function homeLine(n) {
     var total = n.chapter_count || 0, got = (lib.got && lib.got[n.id]) || 0;
     if (isMovie(n)) return { text: "Movie" + (lib.got && !got ? " · not downloaded" : ""), part: false };
@@ -1792,7 +1795,7 @@ _READER_HTML = """<!DOCTYPE html>
 
     tab("home", "Home", 0);
     tab("all", "Everything", all.length);
-    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel", "music", "audiobook", "podcast"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
+    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "western", "novel", "music", "audiobook", "podcast"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
     if (partials) tab("partial", "Not fully downloaded", partials);
     box.appendChild(tabs);
     var rowsBox = document.getElementById("lib-rows");
@@ -1817,7 +1820,7 @@ _READER_HTML = """<!DOCTYPE html>
     passed.sort(function (a, b) { return liked(b) - liked(a); });
     homeRow(box, "Liked by others", passed.slice(0, ROW).map(function (n) { return homeItem(n); }));
     homeRow(box, "Collections", collections(all).slice(0, ROW).map(collectionItem));
-    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel", "music", "audiobook", "podcast"].forEach(function (k) {
+    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "western", "novel", "music", "audiobook", "podcast"].forEach(function (k) {
       var items = all.filter(function (n) { return mediaType(n) === k; });
       items.sort(function (a, b) { return ((posOf(b.id) || {}).ts || b.created_at || 0) - ((posOf(a.id) || {}).ts || a.created_at || 0); });
       homeRow(box, KIND_NAMES[k], items.slice(0, ROW).map(function (n) { return homeItem(n); }), items.length, k);
@@ -3340,7 +3343,7 @@ _READER_HTML = """<!DOCTYPE html>
       // retrying is for what is missing: nothing to retry on a complete one
       // one added from this computer has no site to fetch what is missing from:
       // it is added again from its folder (Tools, Import books)
-      var own = (current.novel.domain || "") === "videos.local";
+      var own = /\\.local$/.test(current.novel.domain || "");  // videos, audio or comics
       els["repair-btn"].classList.toggle("hidden", !!report.complete || own);
       // the library's badge counted fewer than are here: it is counted again
       if (lib.got && (lib.got[novelId] || 0) !== report.downloaded) loadDownloadedCounts();
