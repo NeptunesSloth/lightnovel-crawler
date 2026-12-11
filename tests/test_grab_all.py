@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 import unittest
 from unittest import mock
 
-from lncrawl.services import grab_all, podcasts
+from lncrawl.services import grab_all, metadata, podcasts
 
 
 class GrabAllTests(unittest.TestCase):
@@ -55,6 +55,8 @@ class GrabAllTests(unittest.TestCase):
             mock.patch.object(podcasts, "refresh", return_value={"got": 5, "failed": 1, "new": 5}),
             mock.patch.object(podcasts, "_followed", return_value=["https://e.com/feed"]),
             mock.patch.object(grab_all.time, "sleep"),
+            mock.patch.object(metadata, "titles_wanting", return_value=["m1", "m2"]),
+            mock.patch.object(metadata, "apply", side_effect=[{"found": True}, {"found": False}]),
         ):
             grab_all._run(SimpleNamespace(id="u"))  # type: ignore[arg-type]
         state = grab_all.status()
@@ -75,6 +77,10 @@ class GrabAllTests(unittest.TestCase):
         self.assertEqual(
             steps["channels"],
             "1 channel(s) looked at; new uploads download next; 1 could not be reached.",
+        )
+        self.assertEqual(
+            steps["details"],
+            "Details for 1 of 2 title(s); 1 not found (rename them in Fix details).",
         )
         self.assertEqual(state["queued"], [["https://a.com/1"]])
         self.assertIn("1 title(s) queued", steps["downloads"])

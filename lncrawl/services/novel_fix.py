@@ -80,7 +80,10 @@ def fix(
     if picture is not None:
         save_cover(novel, picture)
         fixed["cover"] = True
-    novel.extra = {**(novel.extra or {}), "fixed": fixed}
+    extra = {**(novel.extra or {}), "fixed": fixed}
+    if title is not None:
+        extra.pop("meta", None)  # renamed: its details are looked up again under the new name
+    novel.extra = extra
     keep_fixes(novel)
     with ctx.db.session() as sess:
         sess.merge(novel)

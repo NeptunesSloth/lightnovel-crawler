@@ -226,6 +226,8 @@ _READER_HTML = """<!DOCTYPE html>
   }
   #novel-title { font-family: var(--serif); font-weight: 500; font-size: 34px; line-height: 1.15; margin: 4px 0 8px; }
   #novel-meta { font-size: 14px; margin: 0 0 4px; }
+  #novel-credits { font-size: 14px; line-height: 1.6; margin: 0 0 10px; max-width: 70ch; }
+  .chap .ov { display: block; color: var(--faint); font-size: 12.5px; margin-top: 2px; }
   #novel-synopsis { color: var(--dim); font-size: 15px; line-height: 1.65; margin: 10px 0; max-width: 70ch; }
   #view-novel > button { border-radius: 999px; }
   #continue-btn { padding: 10px 20px; }
@@ -619,6 +621,7 @@ _READER_HTML = """<!DOCTYPE html>
     <p id="repair-status" class="muted" aria-live="polite"></p>
     <div id="novel-tags" class="tags"></div>
     <p id="novel-synopsis"></p>
+    <p id="novel-credits" class="muted hidden"></p>
     <div style="clear:both"></div>
     <button id="continue-btn" class="primary hidden" style="margin-bottom:12px">▶ Continue reading</button>
     <button id="fav-btn" style="margin:0 0 12px 8px" title="Add to favorites">☆ Favorite</button>
@@ -635,6 +638,7 @@ _READER_HTML = """<!DOCTYPE html>
       <button id="ebook-btn" class="secondary" title="Save this novel as an e-book file on this device, to read in any e-book app without a connection">📱 Download e-book</button>
       <button id="offline-btn" class="secondary" title="Keep chapters on this device to read without a connection">⬇ Save for offline</button>
       <button id="names-btn" class="secondary hidden" title="Name the episodes and get season posters from TVmaze (needs a connection)">🏷 Get episode names</button>
+      <button id="meta-btn" class="secondary hidden" title="Look up its year, rating, cast, summary, backdrop and episode descriptions on IMDb (films, TV) or Kitsu (anime), as Plex does (needs a connection)">ℹ Get details</button>
       <button id="fix-btn" class="secondary" title="Wrong film, show or poster? Change the name, year, kind or poster">✎ Fix details</button>
       <button id="ip-btn" class="secondary hidden" title="Put this on your iPhone over its cable, through iTunes (plays in the TV app)">📲 Send to iPhone</button>
       <button id="ab-btn" class="secondary hidden" title="Read chapters aloud into an audiobook for your iPhone (no internet needed)">🎧 Audiobook</button>
@@ -3536,14 +3540,18 @@ _READER_HTML = """<!DOCTYPE html>
     var cnt = novel.chapter_count || 0, word = homeUnit(novel).replace(/s$/, "");
     els["novel-meta"].textContent = [novel.authors || "", isMovie(novel) && cnt <= 1 ? "Movie" : cnt + " " + word + (cnt === 1 ? "" : "s"), novel.domain || "",
       rankOf(novel) !== Infinity ? "#" + novel.extra.rank + " on " + (novel.domain || "its site") : "",
-      passedAlong(novel)]
+      metaLine(novel), passedAlong(novel)]
       .filter(Boolean).join("  ·  ");
 
     var cover = els["novel-cover"];
     cover.classList.add("hidden"); cover.removeAttribute("src");
     var wash = document.querySelector("#novel-banner i");
     if (wash) wash.style.backgroundImage = "";
-    cover.onload = function () { if (wash && cover.src) wash.style.backgroundImage = "url(" + JSON.stringify(cover.src) + ")"; };
+    var meta = metaOf(novel);
+    // a backdrop from the title's details, as Plex shows one; else the cover, washed out
+    var backdrop = meta.backdrop ? "/static/novels/" + encodeURIComponent(novel.id) + "/backdrop.jpg?token=" + encodeURIComponent(token()) : "";
+    if (wash && backdrop) wash.style.backgroundImage = "url(" + JSON.stringify(backdrop) + ")";
+    cover.onload = function () { if (wash && cover.src && !backdrop) wash.style.backgroundImage = "url(" + JSON.stringify(cover.src) + ")"; };
     if (novel.cover_available) loadCover(cover, novel.id);
 
     els["novel-tags"].innerHTML = "";
@@ -3555,6 +3563,22 @@ _READER_HTML = """<!DOCTYPE html>
     var syn = (novel.synopsis || "").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
     els["novel-synopsis"].textContent = syn;
     els["novel-synopsis"].classList.toggle("hidden", !syn);
+
+    var credits = [
+      meta.genres && meta.genres.length ? meta.genres.join(", ") : "",
+      meta.director ? "Directed by " + meta.director : "",
+      meta.writer ? "Written by " + meta.writer : "",
+      meta.cast && meta.cast.length ? "Starring " + meta.cast.join(", ") : "",
+      meta.source ? "Details from " + meta.source : ""
+    ].filter(Boolean).join("  ·  ");
+    byId("novel-credits").textContent = credits;
+    byId("novel-credits").classList.toggle("hidden", !credits);
+  }
+  // what a film's, show's or anime's details say (Get details, or Grab everything)
+  function metaOf(n) { var m = n && n.extra && n.extra.meta; return m && !m.none ? m : {}; }
+  function metaLine(n) {
+    var m = metaOf(n);
+    return [m.year, m.rating ? "★ " + m.rating : "", m.runtime, m.age].filter(Boolean).join(" · ");
   }
 
   // Backfill: novels downloaded before synopsis/tags parsing have no description.
@@ -3660,6 +3684,7 @@ _READER_HTML = """<!DOCTYPE html>
     els["repair-download"].classList.toggle("hidden", !repairedArtifacts[novel.id]);
     els["getch-btn"].classList.toggle("hidden", !detailsOnly(novel));
     byId("names-btn").classList.toggle("hidden", !anime || isMovie(novel));
+    byId("meta-btn").classList.toggle("hidden", !isVideo(novel));
     byId("ab-btn").classList.toggle("hidden", isVideo(novel) || isAudio(novel) || !!novel.manga);
     byId("ip-btn").classList.toggle("hidden", !isVideo(novel) && !isAudio(novel));
     byId("ab-box").classList.add("hidden");
@@ -3797,6 +3822,20 @@ _READER_HTML = """<!DOCTYPE html>
     }).catch(function (e) { els["offline-msg"].textContent = e.message; })
       .then(function () { btn.disabled = false; });
   });
+  byId("meta-btn").addEventListener("click", function () {
+    var btn = this, mine = current;
+    btn.disabled = true; els["offline-msg"].textContent = "Looking up its details…";
+    api("/novel/" + mine.novel.id + "/details", { method: "POST" }).then(function (r) {
+      els["offline-msg"].textContent = !r.found ? "Not found under this name: try Fix details to change the name or year, then look again."
+        : "Details from " + r.source + (r.named ? "; " + r.named + " episode" + (r.named === 1 ? "" : "s") + " named" : "") + (r.described ? "; " + r.described + " described" : "") + ".";
+      if (current !== mine || !r.novel) return;
+      current.novel = r.novel;
+      renderNovelHeader(r.novel);
+      current.chapters = []; current.offset = 0; current.listFrom = 0; els["chap-list"].innerHTML = "";
+      loadShow(r.novel);
+    }).catch(function (e) { els["offline-msg"].textContent = e.message; })
+      .then(function () { btn.disabled = false; });
+  });
   function loadChapters() {
     var mine = current;  // another title opened meanwhile: this answer is not for its list
     api("/novel/" + current.novel.id + "/chapters?limit=100&offset=" + current.offset).then(function (res) {
@@ -3824,6 +3863,9 @@ _READER_HTML = """<!DOCTYPE html>
           if (done) { rd.textContent = "✓"; rd.title = "Read"; }
           if (ch.serial === here.serial) { row.className += " here"; row.title = "You are here"; if (!done) rd.textContent = "▶"; }
         }
+        // an episode's description, from its details
+        var ov = ch.extra && ch.extra.overview;
+        if (ov) { var o = document.createElement("span"); o.className = "ov"; o.textContent = ov.length > 180 ? ov.slice(0, 177) + "…" : ov; o.title = ov; t.appendChild(o); }
         row.appendChild(rd); row.appendChild(n); row.appendChild(t);
         if (ch.is_available) row.addEventListener("click", function () { openChapter(ch.id); });
         else {

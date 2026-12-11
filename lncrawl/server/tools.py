@@ -3102,7 +3102,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
   // ---- Grab everything while you have signal ----
   var grabTimer = null;
-  var GRAB_STEPS = [["ytdlp", "yt-dlp"], ["covers", "Covers and posters"], ["names", "Episode names"], ["podcasts", "Podcasts"], ["channels", "YouTube channels"], ["downloads", "Downloads"]];
+  var GRAB_STEPS = [["ytdlp", "yt-dlp"], ["covers", "Covers and posters"], ["names", "Episode names"], ["podcasts", "Podcasts"], ["channels", "YouTube channels"], ["downloads", "Downloads"], ["details", "Details (cast, ratings, backdrops)"]];
   function showGrab(s) {
     var list = document.getElementById("grab-list");
     list.innerHTML = "";

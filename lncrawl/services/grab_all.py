@@ -150,6 +150,32 @@ def _run(user: User) -> None:
             + ".",
         )
 
+    def details() -> None:
+        from . import metadata
+
+        todo = metadata.titles_wanting()
+        if not todo:
+            _say("details", "Every film, show and anime has them.")
+            return
+        found = 0
+        for index, novel_id in enumerate(todo):
+            _say("details", f"{index} of {len(todo)} title(s) looked up…")
+            try:
+                found += bool(metadata.apply(novel_id)["found"])
+            except Exception as error:
+                logger.info(f"Details for {novel_id}: {error}")
+            time.sleep(0.3)  # gentle on free catalogues
+        _say(
+            "details",
+            f"Details for {found} of {len(todo)} title(s)"
+            + (
+                f"; {len(todo) - found} not found (rename them in Fix details)"
+                if found < len(todo)
+                else ""
+            )
+            + ".",
+        )
+
     try:
         step("ytdlp", ytdlp)
         step("covers", cover_pass)
@@ -157,6 +183,7 @@ def _run(user: User) -> None:
         step("podcasts", podcast_pass)
         step("channels", channel_pass)
         step("downloads", lambda: _downloads(user))
+        step("details", details)  # last: the downloads are on their way meanwhile
     finally:
         with _lock:
             _state.update(running=False, step="")

@@ -421,6 +421,25 @@ async def put_novel_cover(
 
 
 @router.post(
+    "/{novel_id}/details",
+    summary="Look up a film's, show's or anime's details (IMDb or Kitsu), as Plex does",
+)
+def novel_details(
+    novel_id: str = Path(),
+    user: User = Security(ensure_user),
+) -> Dict[str, Any]:
+    from ...services import metadata, offline
+
+    if offline.is_on():
+        raise ServerError(400, "Offline mode is on: details are looked up with signal")
+    try:
+        done = metadata.apply(novel_id)
+    except Exception as error:
+        raise ServerError(502, f"Could not look them up: {str(error)[:200]}") from error
+    return {**done, "novel": ctx.novels.get(novel_id)}
+
+
+@router.post(
     "/{novel_id}/refresh",
     summary="Re-fetch novel info from the source (synopsis, tags, cover, new chapters)",
 )
