@@ -227,6 +227,10 @@ _READER_HTML = """<!DOCTYPE html>
   #novel-title { font-family: var(--serif); font-weight: 500; font-size: 34px; line-height: 1.15; margin: 4px 0 8px; }
   #novel-meta { font-size: 14px; margin: 0 0 4px; }
   #novel-credits { font-size: 14px; line-height: 1.6; margin: 0 0 10px; max-width: 70ch; }
+  .match { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .match img { width: 46px; height: 68px; object-fit: cover; border-radius: 4px; background: var(--line); }
+  .match .who { flex: 1; }
+  .chap img.th { width: 96px; height: 54px; object-fit: cover; border-radius: 4px; flex: none; }
   .chap .ov { display: block; color: var(--faint); font-size: 12.5px; margin-top: 2px; }
   #novel-synopsis { color: var(--dim); font-size: 15px; line-height: 1.65; margin: 10px 0; max-width: 70ch; }
   #view-novel > button { border-radius: 999px; }
@@ -639,10 +643,18 @@ _READER_HTML = """<!DOCTYPE html>
       <button id="offline-btn" class="secondary" title="Keep chapters on this device to read without a connection">⬇ Save for offline</button>
       <button id="names-btn" class="secondary hidden" title="Name the episodes and get season posters from TVmaze (needs a connection)">🏷 Get episode names</button>
       <button id="meta-btn" class="secondary hidden" title="Look up its year, rating, cast, summary, backdrop and episode descriptions on IMDb (films, TV) or Kitsu (anime), as Plex does (needs a connection)">ℹ Get details</button>
+      <button id="match-btn" class="secondary hidden" title="The wrong film or show, or none found? Choose the right one from IMDb's or Kitsu's list, as in Plex">🔎 Fix match</button>
       <button id="fix-btn" class="secondary" title="Wrong film, show or poster? Change the name, year, kind or poster">✎ Fix details</button>
       <button id="ip-btn" class="secondary hidden" title="Put this on your iPhone over its cable, through iTunes (plays in the TV app)">📲 Send to iPhone</button>
       <button id="ab-btn" class="secondary hidden" title="Read chapters aloud into an audiobook for your iPhone (no internet needed)">🎧 Audiobook</button>
       <span id="offline-msg" class="muted"></span>
+    </div>
+    <div id="match-box" class="card hidden" style="margin:10px 0">
+      <div class="shelf-title">🔎 Fix match</div>
+      <p class="muted">Which film, show or anime this is, as IMDb or Kitsu list it. Its details, episode names and pictures come from the one you choose.</p>
+      <div class="fix-row"><input id="match-name" type="text" style="width:260px" aria-label="Name to look for" /> <button id="match-go" class="secondary">Search</button> <button id="match-close" class="secondary">Close</button></div>
+      <p id="match-msg" class="muted" aria-live="polite"></p>
+      <div id="match-list"></div>
     </div>
     <div id="fix-box" class="card hidden" style="margin:10px 0">
       <div class="shelf-title">✎ Fix details</div>
@@ -3685,6 +3697,8 @@ _READER_HTML = """<!DOCTYPE html>
     els["getch-btn"].classList.toggle("hidden", !detailsOnly(novel));
     byId("names-btn").classList.toggle("hidden", !anime || isMovie(novel));
     byId("meta-btn").classList.toggle("hidden", !isVideo(novel));
+    byId("match-btn").classList.toggle("hidden", !isVideo(novel));
+    byId("match-box").classList.add("hidden");
     byId("ab-btn").classList.toggle("hidden", isVideo(novel) || isAudio(novel) || !!novel.manga);
     byId("ip-btn").classList.toggle("hidden", !isVideo(novel) && !isAudio(novel));
     byId("ab-box").classList.add("hidden");
@@ -3825,17 +3839,57 @@ _READER_HTML = """<!DOCTYPE html>
   byId("meta-btn").addEventListener("click", function () {
     var btn = this, mine = current;
     btn.disabled = true; els["offline-msg"].textContent = "Looking up its details…";
-    api("/novel/" + mine.novel.id + "/details", { method: "POST" }).then(function (r) {
-      els["offline-msg"].textContent = !r.found ? "Not found under this name: try Fix details to change the name or year, then look again."
-        : "Details from " + r.source + (r.named ? "; " + r.named + " episode" + (r.named === 1 ? "" : "s") + " named" : "") + (r.described ? "; " + r.described + " described" : "") + ".";
-      if (current !== mine || !r.novel) return;
-      current.novel = r.novel;
-      renderNovelHeader(r.novel);
-      current.chapters = []; current.offset = 0; current.listFrom = 0; els["chap-list"].innerHTML = "";
-      loadShow(r.novel);
+    api("/novel/" + mine.novel.id + "/details", { method: "POST", body: "{}" }).then(function (r) {
+      matchShow(r, mine);
+      if (!r.found) els["offline-msg"].textContent = "Not found under this name: choose it in 🔎 Fix match.";
     }).catch(function (e) { els["offline-msg"].textContent = e.message; })
       .then(function () { btn.disabled = false; });
   });
+  // Fix match: the catalogue's list under a name, to choose the right one from
+  function matchShow(r, mine) {
+    els["offline-msg"].textContent = !r.found ? "Not found." : "Details from " + r.source + (r.named ? "; " + r.named + " episode" + (r.named === 1 ? "" : "s") + " named" : "") + (r.pictured ? "; " + r.pictured + " picture" + (r.pictured === 1 ? "" : "s") : "") + ".";
+    if (current !== mine || !r.novel) return;
+    current.novel = r.novel;
+    renderNovelHeader(r.novel);
+    current.chapters = []; current.offset = 0; current.listFrom = 0; els["chap-list"].innerHTML = "";
+    loadShow(r.novel);
+  }
+  function matchSearch() {
+    var mine = current, list = byId("match-list");
+    byId("match-msg").textContent = "Looking…"; list.innerHTML = "";
+    api("/novel/" + mine.novel.id + "/matches?name=" + encodeURIComponent(byId("match-name").value.trim())).then(function (found) {
+      if (current !== mine) return;
+      byId("match-msg").textContent = found.length ? "Choose the right one:" : "Nothing listed under that name: try another spelling, or its English or Japanese name.";
+      var chosen = (metaOf(mine.novel) || {}).id;
+      found.forEach(function (c) {
+        var row = document.createElement("div"); row.className = "match";
+        var img = document.createElement("img"); img.alt = ""; img.loading = "lazy"; if (c.poster) img.src = c.poster;
+        var who = document.createElement("div"); who.className = "who";
+        var b = document.createElement("strong"); b.textContent = c.name;
+        var m = document.createElement("div"); m.className = "muted"; m.textContent = [c.year, c.kind, c.source, c.id === chosen ? "chosen now" : ""].filter(Boolean).join(" · ");
+        who.appendChild(b); who.appendChild(m);
+        var use = document.createElement("button"); use.className = "secondary"; use.textContent = "Use this";
+        use.addEventListener("click", function () {
+          use.disabled = true; byId("match-msg").textContent = "Getting its details…";
+          api("/novel/" + mine.novel.id + "/details", { method: "POST", body: JSON.stringify({ source: c.source, id: c.id }) })
+            .then(function (r) { byId("match-box").classList.add("hidden"); matchShow(r, mine); })
+            .catch(function (e) { byId("match-msg").textContent = e.message; use.disabled = false; });
+        });
+        row.appendChild(img); row.appendChild(who); row.appendChild(use);
+        list.appendChild(row);
+      });
+    }).catch(function (e) { byId("match-msg").textContent = e.message; });
+  }
+  byId("match-btn").addEventListener("click", function () {
+    var box = byId("match-box");
+    if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
+    byId("match-name").value = (current.novel.title || "").replace(/\\s*\\((\\d{4})\\)\\s*$/, " $1");
+    box.classList.remove("hidden");
+    matchSearch();
+  });
+  byId("match-go").addEventListener("click", matchSearch);
+  byId("match-name").addEventListener("keydown", function (e) { if (e.key === "Enter") matchSearch(); });
+  byId("match-close").addEventListener("click", function () { byId("match-box").classList.add("hidden"); });
   function loadChapters() {
     var mine = current;  // another title opened meanwhile: this answer is not for its list
     api("/novel/" + current.novel.id + "/chapters?limit=100&offset=" + current.offset).then(function (res) {
@@ -3866,7 +3920,14 @@ _READER_HTML = """<!DOCTYPE html>
         // an episode's description, from its details
         var ov = ch.extra && ch.extra.overview;
         if (ov) { var o = document.createElement("span"); o.className = "ov"; o.textContent = ov.length > 180 ? ov.slice(0, 177) + "…" : ov; o.title = ov; t.appendChild(o); }
-        row.appendChild(rd); row.appendChild(n); row.appendChild(t);
+        row.appendChild(rd); row.appendChild(n);
+        // the episode's picture, as Plex lists episodes
+        if (ch.extra && ch.extra.thumb) {
+          var th = document.createElement("img"); th.className = "th"; th.alt = ""; th.loading = "lazy";
+          th.src = "/static/novels/" + encodeURIComponent(current.novel.id) + "/thumbs/" + String(ch.serial).padStart(6, "0") + ".jpg?token=" + encodeURIComponent(token());
+          row.appendChild(th);
+        }
+        row.appendChild(t);
         if (ch.is_available) row.addEventListener("click", function () { openChapter(ch.id); });
         else {
           gaps = true;

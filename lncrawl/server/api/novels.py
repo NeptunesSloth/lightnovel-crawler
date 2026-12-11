@@ -420,20 +420,42 @@ async def put_novel_cover(
         raise ServerError(422, str(error)) from error
 
 
+@router.get(
+    "/{novel_id}/matches",
+    summary="What IMDb or Kitsu list under the title (or another name), to choose the match",
+)
+def novel_matches(
+    novel_id: str = Path(),
+    name: Optional[str] = Query(default=None),
+    user: User = Security(ensure_user),
+) -> List[Dict[str, str]]:
+    from ...services import metadata
+
+    try:
+        return metadata.matches(novel_id, name)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+    except Exception as error:
+        raise ServerError(502, f"Could not look them up: {str(error)[:200]}") from error
+
+
 @router.post(
     "/{novel_id}/details",
     summary="Look up a film's, show's or anime's details (IMDb or Kitsu), as Plex does",
 )
 def novel_details(
     novel_id: str = Path(),
+    source: Optional[str] = Body(default=None, embed=True),
+    id: Optional[str] = Body(default=None, embed=True),
     user: User = Security(ensure_user),
 ) -> Dict[str, Any]:
+    """With ``source`` and ``id``: the match chosen from the list Fix match shows."""
     from ...services import metadata, offline
 
     if offline.is_on():
         raise ServerError(400, "Offline mode is on: details are looked up with signal")
     try:
-        done = metadata.apply(novel_id)
+        done = metadata.apply(novel_id, source=source, ref=id)
     except Exception as error:
         raise ServerError(502, f"Could not look them up: {str(error)[:200]}") from error
     return {**done, "novel": ctx.novels.get(novel_id)}
