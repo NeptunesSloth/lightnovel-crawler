@@ -42,9 +42,12 @@ class AnyVideoCrawler(LegacyCrawler):
         if found.get("synopsis"):
             self.novel_synopsis = found["synopsis"]
         self.novel_tags = ["Movie"] if len(videos) == 1 else ["TV Show"]
+        if found.get("channel"):
+            # followed: Grab everything looks for its new uploads
+            self.novel_tags = ["TV Show", "Channel"]
         if found.get("adult"):
             self.novel_tags.append("Adult")  # hidden by Hide NSFW, sorted by the ZIP's NSFW choice
-        else:
+        elif not found.get("channel"):  # a channel is no show a poster site knows
             from ..services import posters
 
             poster = posters.poster_url(self.novel_title, len(videos) > 1)
@@ -53,7 +56,7 @@ class AnyVideoCrawler(LegacyCrawler):
         self.volumes.append(Volume(id=1))
         for index, video in enumerate(videos, start=1):
             title = video["title"] or f"Episode {index}"
-            if len(videos) == 1:
+            if len(videos) == 1 and not found.get("channel"):
                 title = self.novel_title
             self.chapters.append(Chapter(id=index, volume=1, title=title, url=video["url"]))
 

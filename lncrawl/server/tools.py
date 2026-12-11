@@ -713,6 +713,19 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <button id="audio-add" class="secondary" style="margin-top:0">Add to the library</button>
     </div>
     <p class="muted" id="audio-text" aria-live="polite"></p>
+    <h3>Follow a podcast</h3>
+    <p class="hint">Paste the podcast's feed address (its RSS link: the podcast's site, or a
+      directory like Podcast Index, shows it). Its newest 10 episodes are downloaded now, and new
+      ones each time you press Grab everything while there is signal.</p>
+    <div class="row">
+      <input id="pod-url" type="text" placeholder="e.g. https://feeds.example.com/show.rss" />
+      <button id="pod-go" class="secondary" style="margin-top:0">Follow</button>
+    </div>
+    <p class="muted" id="pod-text" aria-live="polite"></p>
+    <h3>Follow a YouTube channel</h3>
+    <p class="hint">Add the channel's link (e.g. https://www.youtube.com/@name) as you add any
+      video. Its uploads are kept oldest first, and new ones are fetched each time you press Grab
+      everything.</p>
   </section>
 
   <section class="pane" data-pane="zip">
@@ -2738,6 +2751,24 @@ _TOOLS_HTML = """<!DOCTYPE html>
       .then(showAudio).catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
   });
 
+  // Podcasts
+  var podTimer = null;
+  function showPod(st) {
+    document.getElementById("pod-text").textContent = st.running ? "Getting " + (st.current || "the podcast") + ": " + st.got + " episode(s) downloaded so far…"
+      : st.got || st.new || st.failed || st.error ? st.new + " episode(s) listed, " + st.got + " downloaded." + (st.failed ? " " + st.failed + " could not be." : "") + (st.error ? " " + st.error : "") + " Find it in the Reader under Podcasts."
+      : "";
+    document.getElementById("pod-go").disabled = !!st.running;
+    if (st.running && !podTimer) podTimer = setInterval(function () { api("/admin/podcasts", { method: "GET" }).then(showPod).catch(function () {}); }, 2000);
+    if (!st.running && podTimer) { clearInterval(podTimer); podTimer = null; }
+  }
+  document.getElementById("pod-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var url = document.getElementById("pod-url").value.trim();
+    if (!url) { log("Paste the podcast's feed address first.", "log-err"); return; }
+    api("/admin/podcasts", { method: "POST", body: JSON.stringify({ url: url }) })
+      .then(function (st) { st.running = true; showPod(st); }).catch(function (e) { log("Could not follow it: " + e.message, "log-err"); });
+  });
+
   // A film or a show on this computer, added to the library to watch.
   var VIDEOS = ".mp4,.m4v,.mkv,.webm,.avi,.mov,.ts,.wmv,.flv";
   document.getElementById("videos-file").addEventListener("click", function () {
@@ -2981,7 +3012,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
   // ---- Grab everything while you have signal ----
   var grabTimer = null;
-  var GRAB_STEPS = [["ytdlp", "yt-dlp"], ["covers", "Covers and posters"], ["names", "Episode names"], ["downloads", "Downloads"]];
+  var GRAB_STEPS = [["ytdlp", "yt-dlp"], ["covers", "Covers and posters"], ["names", "Episode names"], ["podcasts", "Podcasts"], ["channels", "YouTube channels"], ["downloads", "Downloads"]];
   function showGrab(s) {
     var list = document.getElementById("grab-list");
     list.innerHTML = "";

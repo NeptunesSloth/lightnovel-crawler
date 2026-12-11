@@ -117,6 +117,8 @@ def plan(
             continue  # all here, or not from a site (added from this computer)
         if not adult and is_nsfw(list(novel.tags or [])):
             continue
+        if "Podcast" in (novel.tags or []):
+            continue  # its newest episodes come by themselves (Grab everything)
         kind = kind_of(novel)
         if kind in queues:
             queues[kind].append((novel, total, done))

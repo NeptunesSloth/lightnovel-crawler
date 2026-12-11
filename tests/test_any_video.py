@@ -45,6 +45,21 @@ class FakeYoutubeDL:
                 {"_type": "url", "ie_key": "Vimeo", "url": "https://player.vimeo.com/video/1"},
             ],
         },
+        # a channel's uploads tab, newest first
+        "https://www.youtube.com/@maker/videos": {
+            "_type": "playlist",
+            "title": "Maker - Videos",
+            "channel": "Maker",
+            "thumbnails": [
+                {"url": "https://yt.example/small.jpg"},
+                {"url": "https://yt.example/big.jpg"},
+            ],
+            "entries": [
+                {"title": "Newest", "url": "https://www.youtube.com/watch?v=3"},
+                {"title": "Middle", "url": "https://www.youtube.com/watch?v=2"},
+                {"title": "First", "url": "https://www.youtube.com/watch?v=1"},
+            ],
+        },
         "https://x.example/show": {
             "_type": "playlist",
             "title": "A Show",
@@ -92,6 +107,25 @@ class WhatAPagePlaysTests(unittest.TestCase):
         self.assertEqual(
             [(v["title"], v["url"]) for v in found["videos"]],
             [("The Pilot", "https://x.example/show/1"), ("Episode 2", "https://x.example/show/2")],
+        )
+
+    def test_a_channel_is_its_uploads_oldest_first(self) -> None:
+        for url in ("https://www.youtube.com/@maker", "https://youtube.com/@maker/videos?x=1"):
+            any_video._probed.clear()
+            found = any_video.probe(url)
+            assert found is not None
+            self.assertEqual(
+                (found["title"], found["cover"], found["channel"]),
+                ("Maker", "https://yt.example/big.jpg", True),
+            )
+            self.assertEqual([v["title"] for v in found["videos"]], ["First", "Middle", "Newest"])
+
+    def test_only_a_channels_own_page_is_a_channel(self) -> None:
+        self.assertIsNone(any_video.channel_uploads("https://www.youtube.com/watch?v=1"))
+        self.assertIsNone(any_video.channel_uploads("https://www.youtube.com/@maker/playlists"))
+        self.assertEqual(
+            any_video.channel_uploads("https://m.youtube.com/channel/UC1/streams"),
+            "https://www.youtube.com/channel/UC1/streams",
         )
 
     def test_a_page_that_plays_nothing_is_none_and_is_not_asked_twice(self) -> None:
@@ -186,6 +220,16 @@ class FromALinkTests(unittest.TestCase):
             crawler.read_novel_info()
         self.assertEqual(crawler.novel_tags, ["TV Show"])
         self.assertEqual([c.title for c in crawler.chapters], ["The Pilot", "Episode 2"])
+
+    def test_a_channel_is_a_followed_show_even_with_one_upload(self) -> None:
+        crawler = AnyVideoCrawler(origin="https://www.youtube.com")
+        crawler.novel_url = "https://www.youtube.com/@maker"
+        channel = {**SHOW, "videos": SHOW["videos"][:1], "channel": True}
+        with patch.object(any_video, "probe", return_value=channel):
+            crawler.read_novel_info()
+        self.assertEqual(crawler.novel_tags, ["TV Show", "Channel"])
+        self.assertEqual([c.title for c in crawler.chapters], ["The Pilot"])
+        self.poster_url.assert_not_called()
 
     def test_a_pasted_link_with_no_source_is_downloaded_when_its_page_plays_a_video(self) -> None:
         fixture = test_novel_repair.NovelRepairTests()

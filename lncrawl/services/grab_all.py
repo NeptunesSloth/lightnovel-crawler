@@ -1,7 +1,7 @@
 """Everything that needs a connection, in one go, while there is one.
 
 A newer yt-dlp, the covers the app had to draw, episode names and season
-posters for shows, and every chapter not downloaded yet (as much as fits on the
+posters for shows, new podcast episodes and channel uploads, and every chapter not downloaded yet (as much as fits on the
 drive). Each step goes on if one before it fails: with signal for an hour, get
 as much as can be got.
 """
@@ -40,6 +40,12 @@ def _shows_unnamed() -> List[str]:
         shows = [n for n in sess.exec(sq.select(Novel)).all() if episode_names.is_show(n)]
     unnamed = {nid for nid, title in titles if episode_names._RE_UNNAMED.match(title or "")}
     return [show.id for show in shows if show.id in unnamed]
+
+
+def _channels() -> List[str]:
+    with ctx.db.session() as sess:
+        novels = sess.exec(sq.select(Novel.url, Novel.tags)).all()
+    return [url for url, tags in novels if "Channel" in (tags or [])]
 
 
 def _downloads(user: User) -> None:
@@ -111,10 +117,45 @@ def _run(user: User) -> None:
             + ".",
         )
 
+    def podcast_pass() -> None:
+        from . import podcasts
+
+        done = podcasts.refresh()
+        _say(
+            "podcasts",
+            f"{done['got']} new episode(s) downloaded"
+            + (f"; {done['failed']} could not be" if done["failed"] else "")
+            + "."
+            if podcasts._followed()
+            else "None followed.",
+        )
+
+    def channel_pass() -> None:
+        channels = _channels()
+        if not channels:
+            _say("channels", "None followed.")
+            return
+        failed = 0
+        for index, url in enumerate(channels):
+            _say("channels", f"{index} of {len(channels)} channel(s) looked at…")
+            try:
+                ctx.crawler.fetch_novel(user.id, url)  # new uploads are added at the end
+            except Exception as error:
+                logger.info(f"Channel {url}: {error}")
+                failed += 1
+        _say(
+            "channels",
+            f"{len(channels) - failed} channel(s) looked at; new uploads download next"
+            + (f"; {failed} could not be reached" if failed else "")
+            + ".",
+        )
+
     try:
         step("ytdlp", ytdlp)
         step("covers", cover_pass)
         step("names", names)
+        step("podcasts", podcast_pass)
+        step("channels", channel_pass)
         step("downloads", lambda: _downloads(user))
     finally:
         with _lock:

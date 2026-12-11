@@ -951,6 +951,25 @@ def swap_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     return swap.status()
 
 
+@router.get("/podcasts", summary="How getting podcasts is going")
+def podcasts_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import podcasts
+
+    return podcasts.status()
+
+
+@router.post("/podcasts", summary="Follow a podcast by its feed address")
+def podcasts_follow(
+    url: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, Any]:
+    from ...services import podcasts
+
+    try:
+        return podcasts.follow(url.strip())
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
 @router.get("/import-audio", summary="How adding music or audiobooks is going")
 def import_audio_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import own_audio

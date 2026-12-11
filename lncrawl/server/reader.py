@@ -477,6 +477,7 @@ _READER_HTML = """<!DOCTYPE html>
         <option value="manhua">Manhua (Chinese)</option>
         <option value="music">Music</option>
         <option value="audiobook">Audiobooks</option>
+        <option value="podcast">Podcasts</option>
       </select>
       <select id="lib-dl" title="Show novels by how much of them is downloaded">
         <option value="">Any downloads</option>
@@ -1227,6 +1228,7 @@ _READER_HTML = """<!DOCTYPE html>
       // added from this computer's music and audiobook files
       if (own.indexOf("music") >= 0) return "music";
       if (own.indexOf("audiobook") >= 0) return "audiobook";
+      if (own.indexOf("podcast") >= 0) return "podcast";
       return "novel";
     }
     if (tags.indexOf("manhwa") >= 0) return "manhwa";
@@ -1555,10 +1557,10 @@ _READER_HTML = """<!DOCTYPE html>
     var tags = (n.tags || []).join(" ").toLowerCase();
     return /(^| )(movie|film)( |$)/.test(tags) || ((n.chapter_count || 0) <= 1 && /\b(movie|film)\b/i.test(n.title || ""));
   }
-  var KIND_NAMES = { anime: "Anime", movie: "Movies", tv: "TV shows", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novels", music: "Music", audiobook: "Audiobooks" };
-  var KIND_ONE = { anime: "Anime", movie: "Movie", tv: "TV show", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novel", music: "Album", audiobook: "Audiobook" };
+  var KIND_NAMES = { anime: "Anime", movie: "Movies", tv: "TV shows", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novels", music: "Music", audiobook: "Audiobooks", podcast: "Podcasts" };
+  var KIND_ONE = { anime: "Anime", movie: "Movie", tv: "TV show", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", novel: "Light novel", music: "Album", audiobook: "Audiobook", podcast: "Podcast" };
   // listened to: its chapters are audio files kept in the library
-  function isAudio(n) { var k = mediaType(n || {}); return k === "music" || k === "audiobook"; }
+  function isAudio(n) { var k = mediaType(n || {}); return k === "music" || k === "audiobook" || k === "podcast"; }
   var homeDisk = { storage: null, jobs: null, at: 0 };
   var HOME = "lncrawl_reader_home";  // "all": open on the full list instead of the home rows
   function homeFiltered() {
@@ -1567,7 +1569,7 @@ _READER_HTML = """<!DOCTYPE html>
     return !!(els["search"].value.trim() || v("lib-kind") || v("lib-dl") || v("lib-tag") || v("lib-shelf") ||
       v("lib-favonly") || v("lib-noch") || lib.cat || lib.manage || lib.everyOne);
   }
-  function homeUnit(n) { return isVideo(n) ? "episodes" : mediaType(n) === "music" ? "tracks" : isAudio(n) ? "parts" : "chapters"; }
+  function homeUnit(n) { return isVideo(n) || mediaType(n) === "podcast" ? "episodes" : mediaType(n) === "music" ? "tracks" : isAudio(n) ? "parts" : "chapters"; }
   function homeLine(n) {
     var total = n.chapter_count || 0, got = (lib.got && lib.got[n.id]) || 0;
     if (isMovie(n)) return { text: "Movie" + (lib.got && !got ? " · not downloaded" : ""), part: false };
@@ -1790,7 +1792,7 @@ _READER_HTML = """<!DOCTYPE html>
 
     tab("home", "Home", 0);
     tab("all", "Everything", all.length);
-    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel", "music", "audiobook"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
+    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel", "music", "audiobook", "podcast"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
     if (partials) tab("partial", "Not fully downloaded", partials);
     box.appendChild(tabs);
     var rowsBox = document.getElementById("lib-rows");
@@ -1815,7 +1817,7 @@ _READER_HTML = """<!DOCTYPE html>
     passed.sort(function (a, b) { return liked(b) - liked(a); });
     homeRow(box, "Liked by others", passed.slice(0, ROW).map(function (n) { return homeItem(n); }));
     homeRow(box, "Collections", collections(all).slice(0, ROW).map(collectionItem));
-    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel", "music", "audiobook"].forEach(function (k) {
+    ["anime", "movie", "tv", "manga", "manhwa", "manhua", "novel", "music", "audiobook", "podcast"].forEach(function (k) {
       var items = all.filter(function (n) { return mediaType(n) === k; });
       items.sort(function (a, b) { return ((posOf(b.id) || {}).ts || b.created_at || 0) - ((posOf(a.id) || {}).ts || a.created_at || 0); });
       homeRow(box, KIND_NAMES[k], items.slice(0, ROW).map(function (n) { return homeItem(n); }), items.length, k);

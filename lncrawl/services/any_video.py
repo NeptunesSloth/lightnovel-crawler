@@ -27,6 +27,12 @@ PROBE_KEEP = 600.0
 REFUSED_KEEP = 30.0
 _probed: Dict[str, Tuple[float, Optional[Dict[str, Any]], str]] = {}
 _lock = Lock()
+# a YouTube channel's page, whose uploads are listed newest first
+_CHANNEL = re.compile(
+    r"^https?://(?:www\.|m\.)?youtube\.com/(@[^/?#]+|channel/[^/?#]+|c/[^/?#]+|user/[^/?#]+)"
+    r"(?:/(videos|streams))?/?(?:[?#].*)?$",
+    re.I,
+)
 
 
 class _Quiet:
@@ -57,11 +63,21 @@ def _options(**more: Any) -> Dict[str, Any]:
     return options
 
 
+def channel_uploads(url: str) -> Optional[str]:
+    """The uploads list of the YouTube channel ``url`` is, or None if it is not one."""
+    found = _CHANNEL.match(url)
+    if not found:
+        return None
+    return f"https://www.youtube.com/{found.group(1)}/{found.group(2) or 'videos'}"
+
+
 def probe(url: str) -> Optional[Dict[str, Any]]:
     """What ``url`` plays: its title and its videos in order, or None if it plays nothing.
 
     ``{"title", "synopsis", "cover", "videos": [{"title", "url"}]}``; one video
-    is a film, several the episodes of a show.
+    is a film, several the episodes of a show. A YouTube channel's uploads come
+    oldest first (``"channel": True``), so a new one is added at the end and the
+    episodes already kept keep their numbers.
     """
     now = time.monotonic()
     with _lock:
@@ -70,6 +86,7 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
             return kept[1]
     found: Optional[Dict[str, Any]] = None
     reason = ""
+    uploads = channel_uploads(url)
     if available():
         import yt_dlp
 
@@ -78,9 +95,11 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
             with yt_dlp.YoutubeDL(flat) as ydl:
                 # unresolved first: another site's player embedded in this page
                 # (a novel's trailer) is not the page's own video
-                shallow: Any = ydl.extract_info(url, download=False, process=False)
+                shallow: Any = ydl.extract_info(uploads or url, download=False, process=False)
                 info: Any = (
-                    None if _embeds_only(shallow, url) else ydl.extract_info(url, download=False)
+                    None
+                    if _embeds_only(shallow, url)
+                    else ydl.extract_info(uploads or url, download=False)
                 )
         except Exception as error:
             logger.info(f"No video was found at {url}: {str(error)[:200]}")
@@ -107,11 +126,20 @@ def probe(url: str) -> Optional[Dict[str, Any]]:
                     # and a link to a file is titled by its name: "ALVIN_AND_THE_CHIPMUNKS"
                     named = re.sub(r"\s\(1\)$", "", str(info.get("title") or ""))
                     info["title"] = named.replace("_", " ").strip()
+            title = str(info.get("title") or "").strip()
+            cover = str(info.get("thumbnail") or "")
+            if uploads:
+                videos.reverse()
+                title = str(info.get("channel") or info.get("uploader") or "").strip() or title
+                title = re.sub(r" - (Videos|Live)$", "", title)
+                pictures = [p for p in info.get("thumbnails") or [] if isinstance(p, dict)]
+                cover = cover or str(pictures[-1].get("url") or "") if pictures else cover
             if videos:
                 found = {
-                    "title": str(info.get("title") or "").strip() or url,
+                    "title": title or url,
                     "synopsis": str(info.get("description") or "").strip(),
-                    "cover": str(info.get("thumbnail") or ""),
+                    "cover": cover,
+                    "channel": bool(uploads),
                     "videos": videos,
                     # the sites yt-dlp knows as adult ones say so of each video
                     "adult": any(

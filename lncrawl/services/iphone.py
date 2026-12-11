@@ -156,7 +156,7 @@ def _send_audio(
     exe: str,
     novel: Any,
     episodes: List[Tuple[Chapter, int, int]],
-    book: bool,
+    kind: str,
     cover: Optional[Path],
 ) -> None:
     """Each track as an AAC .m4a (an audiobook's parts as .m4b) with its album's tags."""
@@ -169,6 +169,7 @@ def _send_audio(
         source = _audio_of(novel.id, chapter.serial)
         if source is None:
             continue
+        book = kind == "audiobook"
         suffix = ".m4b" if book else ".m4a"
         name = safe_name(f"{novel.authors or ''} - {novel.title} - {index:02d} {chapter.title}")
         name = f"{name}{suffix}"
@@ -185,7 +186,8 @@ def _send_audio(
             "artist": novel.authors or "",
             "album_artist": novel.authors or "",
             "track": f"{index}/{total}",
-            "media_type": "2" if book else "1",
+            # iTunes' kinds: 1 music, 2 audiobook, 21 podcast
+            "media_type": {"music": "1", "audiobook": "2", "podcast": "21"}[kind],
         }
         for key, value in tags.items():
             command += ["-metadata", f"{key}={value}"]
@@ -212,10 +214,16 @@ def _run(novel_id: str, serials: Optional[List[int]]) -> None:
         with _lock:
             _state["total"] = len(episodes)
         cover = ctx.files.resolve(novel.cover_file)
-        heard = {str(tag).lower() for tag in novel.tags or []} & {"music", "audiobook"}
+        heard = {str(tag).lower() for tag in novel.tags or []} & {"music", "audiobook", "podcast"}
         if heard:
-            book = "audiobook" in heard
-            _send_audio(exe, novel, episodes, book, cover if cover.is_file() else None)
+            kind = (
+                "audiobook"
+                if "audiobook" in heard
+                else "podcast"
+                if "podcast" in heard
+                else "music"
+            )
+            _send_audio(exe, novel, episodes, kind, cover if cover.is_file() else None)
             return
         work = folder()
         work.mkdir(parents=True, exist_ok=True)
