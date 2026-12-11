@@ -147,10 +147,14 @@ def _top_programs(folder: Path) -> bool:
 
 
 def listed() -> List[Dict[str, Any]]:
-    """The games kept, each looked at again: a drive unplugged or a game removed shows."""
+    """The games kept. Each one's program is looked for again (a drive unplugged or a game
+    removed shows); the stores it signs in to were found when it was added, as looking
+    through every file of every game each time is slow on a USB drive."""
     games = load()
     for game in games:
-        game["problems"] = check(Path(game["folder"]), Path(game["exe"]))
+        here = Path(game["exe"]).is_file()
+        stores = [p for p in game.get("problems", []) if p.startswith("Uses ")]
+        game["problems"] = stores if here else ["Its program is missing"]
     return games
 
 

@@ -134,6 +134,25 @@ class AddTests(unittest.TestCase):
             count = len(sess.exec(sq.select(ChapterImage)).all())
         self.assertEqual(count, 5)
 
+    def test_an_issue_added_later_goes_in_its_place(self) -> None:
+        _issue(self.root / "Saga 1.cbz")
+        _issue(self.root / "Saga 3.cbz", pages=3)
+        _issue(self.root / "Saga Annual.cbz", 1, "<Series>Saga</Series><Title>Annual</Title>")
+        own_comics._run(self.root)
+        _issue(self.root / "Saga 2.cbz", pages=4)  # found later
+        own_comics._run(self.root)
+        with self.ctx.db.session() as sess:
+            novel = sess.exec(sq.select(Novel).where(Novel.title == "Saga")).one()
+            chapters = sess.exec(
+                sq.select(Chapter).where(Chapter.novel_id == novel.id).order_by(Chapter.serial)
+            ).all()
+        self.assertEqual(
+            [(c.serial, c.title) for c in chapters],
+            [(1, "#1"), (2, "#2"), (3, "#3"), (own_comics.EXTRAS + 1, "Annual")],
+        )
+        pages = [self.ctx.files.load_text(c.content_file).count("<img") for c in chapters]
+        self.assertEqual(pages, [2, 4, 3, 1])  # each issue's own pages
+
 
 if __name__ == "__main__":
     unittest.main()

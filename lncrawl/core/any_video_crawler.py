@@ -1,7 +1,7 @@
 """A crawler for any page that plays a video, used when no source knows the site."""
 
 import logging
-from typing import Optional
+from typing import List, Optional, Set
 
 from .legacy import LegacyCrawler
 from .models import Chapter, Volume
@@ -54,11 +54,42 @@ class AnyVideoCrawler(LegacyCrawler):
             if poster:
                 self.novel_cover = poster
         self.volumes.append(Volume(id=1))
-        for index, video in enumerate(videos, start=1):
+        serials = list(range(1, len(videos) + 1))
+        if found.get("channel"):
+            serials = self._channel_serials([v["url"] for v in videos])
+        listed: Set[int] = set()
+        for index, video in zip(serials, videos):
+            if index in listed:
+                continue  # listed twice
+            listed.add(index)
             title = video["title"] or f"Episode {index}"
             if len(videos) == 1 and not found.get("channel"):
                 title = self.novel_title
             self.chapters.append(Chapter(id=index, volume=1, title=title, url=video["url"]))
+
+    def _channel_serials(self, urls: List[str]) -> List[int]:
+        """Each upload's number: the one it already has, else the next after the last.
+
+        A channel's videos are numbered by URL, not by place in its list: one
+        taken down would otherwise move every later one along, and an episode
+        already downloaded would be given the next one's name.
+        """
+        try:
+            from ..context import ctx
+
+            novel = ctx.novels.find_by_url(self.novel_url)
+            kept = {c.url: c.serial for c in ctx.chapters.list(novel_id=novel.id)} if novel else {}
+        except Exception as error:  # no library to look in: numbered afresh
+            logger.debug(f"No numbers kept for {self.novel_url}: {error}")
+            kept = {}
+        last = max(kept.values(), default=0)
+        serials: List[int] = []
+        for url in urls:
+            if url not in kept:
+                last += 1
+                kept[url] = last
+            serials.append(kept[url])
+        return serials
 
     def download_chapter_body(self, chapter):
         # the engine fetches what this page plays into the library (see _save_video)
