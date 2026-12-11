@@ -261,6 +261,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
     max-height: 260px; overflow: auto;
   }
   .log-ok { color: var(--leaf); }
+  #games-list { list-style: none; padding: 0; }
+  #games-list li { margin: 12px 0; }
+  #games-list button { margin: 6px 8px 0 0; }
   .log-err { color: var(--rose); }
   .log-info { color: var(--sky); }
   .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; }
@@ -410,6 +413,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   <button class="go secondary" data-go="library">Library and drives<span id="library-dot" class="dot hidden"></span><small>Where it is, moving it, backups</small></button>
   <button class="go secondary" data-go="space">Space<small>What it takes, making it smaller</small></button>
   <button class="go secondary" data-go="offline">No internet<small>Ready to go offline, phones, other devices</small></button>
+  <button class="go secondary" data-go="games">Games<small>DRM-free games, ready for no signal</small></button>
   <button class="go secondary" data-go="repair">Repair a novel<small>Fill in missing chapters</small></button>
   <button class="go secondary" data-go="alerts">Alerts<small>Tell me when a download ends</small></button>
   <div class="rule"></div>
@@ -1125,6 +1129,22 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <button id="notify-save">Save alerts</button>
   </section>
 
+  <section class="pane" data-pane="games">
+    <h2>Games on this computer</h2>
+    <p class="hint">DRM-free games (GOG, itch.io, Humble) play with no signal. Choose the folder of
+      one game, or a folder of them: each is listed with a Play button, and checked for a store's
+      sign-in (Steam, Epic, Ubisoft, EA) that may stop it starting offline. Start each one once
+      while you still have signal, too: some ask for a first sign-in all the same.</p>
+    <label for="games-path">The folder</label>
+    <div class="row picker-row">
+      <input id="games-path" type="text" placeholder="e.g. D:\\Games or C:\\GOG Games" />
+      <button type="button" class="secondary browse" data-for="games-path">A folder…</button>
+      <button id="games-add" class="secondary" style="margin-top:0">Add</button>
+    </div>
+    <p class="muted" id="games-text" aria-live="polite"></p>
+    <ul id="games-list"></ul>
+  </section>
+
   <section class="pane" data-pane="repair">
     <h2>Repair a novel</h2>
     <p class="hint">Check downloaded, missing, failed and empty chapters. Repair retries only
@@ -1251,7 +1271,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
 
   // ---- the menu: one task on screen at a time ----
-  var PANES = ["download", "pick", "browse", "import", "zip", "library", "space", "offline", "repair", "alerts"];
+  var PANES = ["download", "pick", "browse", "import", "zip", "library", "space", "offline", "games", "repair", "alerts"];
   function showPane(name) {
     if (PANES.indexOf(name) < 0) name = "download";
     document.querySelectorAll(".pane[data-pane]").forEach(function (pane) {
@@ -1267,6 +1287,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (name === "library" && token()) { loadMove(); loadPlaces(); loadBooks(); loadMirror(); loadTakeIn(); loadSwap(); }
     if (name === "space" && token()) { loadStorage(); loadWebp(); }
     if (name === "offline" && token()) { loadDeploy(); loadDevices(); loadGrab(); }
+    if (name === "games" && token()) loadGames();
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2760,6 +2781,45 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (!path) { log("Choose the folder first.", "log-err"); return; }
     api("/admin/import-audio", { method: "POST", body: JSON.stringify({ path: path, kind: document.getElementById("audio-kind").value }) })
       .then(showAudio).catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
+  });
+
+  // Games on this computer
+  function showGames(games) {
+    var list = document.getElementById("games-list");
+    list.innerHTML = "";
+    if (!games.length) { document.getElementById("games-text").textContent = "No games added yet."; return; }
+    var bad = games.filter(function (g) { return g.problems.length; }).length;
+    document.getElementById("games-text").textContent = games.length + " game(s)" + (bad ? "; " + bad + " may not start offline." : ", all ready for no signal.");
+    games.forEach(function (g) {
+      var li = document.createElement("li");
+      var name = document.createElement("strong"); name.textContent = g.name;
+      var state = document.createElement("span"); state.className = "muted";
+      state.textContent = g.problems.length ? " ⚠ " + g.problems.join("; ") : " ✓ Plays offline";
+      var play = document.createElement("button"); play.className = "secondary"; play.textContent = "▶ Play";
+      play.disabled = g.problems.indexOf("Its program is missing") >= 0;
+      play.addEventListener("click", function () {
+        api("/admin/games/play", { method: "POST", body: JSON.stringify({ folder: g.folder }) })
+          .then(function () { log("Started " + g.name + ".", "log-ok"); })
+          .catch(function (e) { log("Could not start " + g.name + ": " + e.message, "log-err"); });
+      });
+      var drop = document.createElement("button"); drop.className = "secondary"; drop.textContent = "Remove";
+      drop.title = "Take it off this list; its files stay";
+      drop.addEventListener("click", function () {
+        api("/admin/games", { method: "DELETE", body: JSON.stringify({ folder: g.folder }) }).then(showGames);
+      });
+      li.appendChild(name); li.appendChild(state); li.appendChild(document.createElement("br"));
+      li.appendChild(play); li.appendChild(drop);
+      list.appendChild(li);
+    });
+  }
+  function loadGames() { api("/admin/games", { method: "GET" }).then(showGames).catch(function () {}); }
+  document.getElementById("games-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("games-path").value.trim();
+    if (!path) { log("Choose the folder first.", "log-err"); return; }
+    api("/admin/games", { method: "POST", body: JSON.stringify({ path: path }) })
+      .then(function (r) { log(r.added + " game(s) added.", "log-ok"); showGames(r.games); })
+      .catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
   });
 
   // Comics on this computer

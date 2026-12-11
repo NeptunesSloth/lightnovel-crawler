@@ -991,6 +991,43 @@ def import_audio(
         raise ServerError(400, str(error)) from error
 
 
+@router.get("/games", summary="The games on this computer, each checked for playing offline")
+def games_list(user: User = Security(ensure_admin)) -> List[Dict[str, Any]]:
+    from ...services import own_games
+
+    return own_games.listed()
+
+
+@router.post("/games", summary="Add a game, or each game in a folder of them")
+def games_add(path: str = Body(embed=True), user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import own_games
+
+    try:
+        return own_games.add(Path(path.strip()).expanduser())
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.delete("/games", summary="Take a game off the list (its files stay)")
+def games_remove(
+    folder: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> List[Dict[str, Any]]:
+    from ...services import own_games
+
+    return own_games.remove(folder)
+
+
+@router.post("/games/play", summary="Start a game on this computer")
+def games_play(folder: str = Body(embed=True), user: User = Security(ensure_admin)) -> bool:
+    from ...services import own_games
+
+    try:
+        own_games.play(folder)
+    except (ValueError, OSError) as error:
+        raise ServerError(400, str(error)) from error
+    return True
+
+
 @router.get("/import-comics", summary="How adding comics is going")
 def import_comics_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import own_comics
