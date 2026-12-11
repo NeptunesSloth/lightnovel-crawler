@@ -38,7 +38,9 @@ class StartTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         ctx = SimpleNamespace(
             config=SimpleNamespace(
-                load=MagicMock(), app=SimpleNamespace(app_dir=Path(temp.name), build="dev")
+                load=MagicMock(),
+                app=SimpleNamespace(app_dir=Path(temp.name), build="dev"),
+                server=SimpleNamespace(other_devices=self.other_devices),
             )
         )
         window = MagicMock(side_effect=codes)
@@ -47,11 +49,21 @@ class StartTests(unittest.TestCase):
             patch.object(webview, "free_port", return_value=1),
             patch.object(webview, "log_to_file", return_value=None),
             patch.object(webview, "enable_crash_log"),
-            patch.object(webview, "Thread"),
+            patch.object(webview, "Thread") as thread,
             patch.object(webview, "_start_app_in_browser", window),
         ):
             webview.start()
+        self.server_args = thread.call_args_list[0].kwargs["args"]  # the server: started first
         return window
+
+    other_devices = False
+
+    def test_only_this_computer_can_open_it_unless_let_in(self) -> None:
+        self.run_app([0])
+        self.assertEqual(self.server_args[0], "127.0.0.1")
+        self.other_devices = True
+        self.run_app([0])
+        self.assertEqual(self.server_args[0], "0.0.0.0")
 
     def test_the_app_ends_when_its_window_is_closed(self) -> None:
         self.assertEqual(self.run_app([0]).call_count, 1)

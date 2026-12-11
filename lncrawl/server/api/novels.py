@@ -4,7 +4,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Path, Query, Request, Security
+from fastapi import APIRouter, Body, Path, Query, Request, Security
 from fastapi.responses import Response
 import sqlmodel as sq
 
@@ -342,6 +342,123 @@ def get_novel(
     if language:
         ctx.activity.record(user.id, ActivityType.NOVEL_TRANSLATION, novel_id)
     return ctx.novels.get(novel_id, language)
+
+
+@router.patch("/{novel_id}/fix", summary="Put a wrong match right: name and year, kind, poster")
+def fix_novel(
+    novel_id: str = Path(),
+    title: Optional[str] = Body(default=None, embed=True),
+    kind: Optional[str] = Body(default=None, embed=True),
+    find_poster: bool = Body(default=False, embed=True),
+    user: User = Security(ensure_admin),
+) -> Novel:
+    from ...services import novel_fix
+
+    try:
+        return novel_fix.fix(novel_id, title=title, kind=kind, find_poster=find_poster)
+    except ValueError as error:
+        raise ServerError(422, str(error)) from error
+
+
+@router.post("/{novel_id}/episode-names", summary="Name a show's episodes and get season posters")
+def name_episodes(novel_id: str = Path(), user: User = Security(ensure_admin)) -> Dict[str, int]:
+    from ...services import episode_names
+
+    try:
+        return episode_names.add(novel_id)
+    except ServerError:
+        raise  # no such title
+    except ValueError as error:
+        raise ServerError(404, str(error)) from error
+    except Exception as error:
+        raise ServerError(502, f"TVmaze could not be reached: {error}") from error
+
+
+@router.post("/{novel_id}/audiobook", summary="Read chapters aloud into an audiobook (.m4b)")
+def make_audiobook(
+    novel_id: str = Path(),
+    first: int = Body(default=1, embed=True),
+    count: int = Body(default=20, embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import audiobook
+
+    try:
+        return audiobook.start(novel_id, first, count)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.post("/{novel_id}/iphone", summary="Get a film or a show's episodes ready for the iPhone")
+def send_to_iphone(
+    novel_id: str = Path(),
+    serials: Optional[List[int]] = Body(default=None, embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import iphone
+
+    try:
+        return iphone.start(novel_id, serials)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.put("/{novel_id}/cover", summary="Use a picture from this computer as the cover")
+async def put_novel_cover(
+    request: Request,
+    novel_id: str = Path(),
+    user: User = Security(ensure_admin),
+) -> Novel:
+    from ...services import novel_fix
+
+    picture = await request.body()
+    if not picture or len(picture) > 30 * 1024 * 1024:
+        raise ServerError(422, "Choose a picture of up to 30 MB")
+    try:
+        return novel_fix.fix(novel_id, picture=picture)
+    except ValueError as error:
+        raise ServerError(422, str(error)) from error
+
+
+@router.get(
+    "/{novel_id}/matches",
+    summary="What IMDb or Kitsu list under the title (or another name), to choose the match",
+)
+def novel_matches(
+    novel_id: str = Path(),
+    name: Optional[str] = Query(default=None),
+    user: User = Security(ensure_user),
+) -> List[Dict[str, str]]:
+    from ...services import metadata
+
+    try:
+        return metadata.matches(novel_id, name)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+    except Exception as error:
+        raise ServerError(502, f"Could not look them up: {str(error)[:200]}") from error
+
+
+@router.post(
+    "/{novel_id}/details",
+    summary="Look up a film's, show's or anime's details (IMDb or Kitsu), as Plex does",
+)
+def novel_details(
+    novel_id: str = Path(),
+    source: Optional[str] = Body(default=None, embed=True),
+    id: Optional[str] = Body(default=None, embed=True),
+    user: User = Security(ensure_user),
+) -> Dict[str, Any]:
+    """With ``source`` and ``id``: the match chosen from the list Fix match shows."""
+    from ...services import metadata, offline
+
+    if offline.is_on():
+        raise ServerError(400, "Offline mode is on: details are looked up with signal")
+    try:
+        done = metadata.apply(novel_id, source=source, ref=id)
+    except Exception as error:
+        raise ServerError(502, f"Could not look them up: {str(error)[:200]}") from error
+    return {**done, "novel": ctx.novels.get(novel_id)}
 
 
 @router.post(

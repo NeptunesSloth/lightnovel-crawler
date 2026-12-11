@@ -36,6 +36,8 @@ SERVER_TIMEOUT = 600.0
 # stays behind sign-in, so LAN exposure is auth-gated. The port must be chosen
 # against this same address — see free_port.
 SERVER_HOST = "0.0.0.0"
+# where the desktop app listens this run (None when it is not the desktop app)
+BOUND_HOST: Optional[str] = None
 
 # Set when the server thread dies, so the waits below can fail immediately with
 # the real cause instead of sitting out the full timeout on a server that is
@@ -170,7 +172,8 @@ def _build_url(host: str, port: int) -> str:
         expiry_minutes=100 * 365 * 24 * 60,  # 100 years
         scopes=[UserRole.LOCAL],
     )
-    return f"http://{host}:{port}/?authToken={token}"
+    # the Reader first: it is what the app is opened for; Tools and the rest are linked from it
+    return f"http://{host}:{port}/reader?authToken={token}"
 
 
 def _page_target(host: str, cdp_port: int) -> str:
@@ -424,14 +427,16 @@ def start() -> None:
     # The server listens on SERVER_HOST, so the port has to be claimed there.
     # The browser's debugging port is loopback-only, so that one is probed as
     # loopback.
-    port = free_port(SERVER_HOST, 31580)
-    cdp_port = free_port(host, 31590)
-
     # Record to a file before anything else can fail. The desktop app has no
     # console and runs at log level 0, so without this a failed launch leaves
     # nothing behind at all — the window closes and there is no way to tell
     # what went wrong.
     ctx.config.load()
+    global BOUND_HOST
+    # only this computer, unless other devices were let in (Tools → Read on your phone)
+    BOUND_HOST = SERVER_HOST if ctx.config.server.other_devices else "127.0.0.1"
+    port = free_port(BOUND_HOST, 31580)
+    cdp_port = free_port(host, 31590)
     library = ctx.config.app.app_dir
     if not single_instance.acquire(library):
         _already_running(library)
@@ -443,15 +448,18 @@ def start() -> None:
     enable_crash_log(ctx.config.app.app_dir / "logs" / "crash.log")
     logger.info(f"Starting app: build={ctx.config.app.build} port={port} cdp={cdp_port}")
 
-    # Bind on all interfaces so phones/tablets on the same Wi-Fi can open the
-    # Reader (the app window itself still connects via localhost). The whole
-    # API stays behind sign-in, so LAN exposure is auth-gated.
+    # With other devices let in, on all interfaces so phones on the same Wi-Fi
+    # can open the Reader (the app window itself connects via localhost).
     Thread(
         daemon=True,
         name="server",
         target=_start_server,
-        args=("0.0.0.0", port),
+        args=(BOUND_HOST, port),
     ).start()
+
+    from ..services import power
+
+    power.watch(_shut_down)
 
     try:
         reopened: List[float] = []

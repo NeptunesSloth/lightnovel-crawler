@@ -16,6 +16,7 @@ from .lsp import router as lsp
 from .meta import router as metadata
 from .novels import router as novel
 from .settings import router as settings
+from .small_video import router as small_video
 from .sources import router as sources
 from .translate import router as translate
 from .users import router as user
@@ -26,6 +27,8 @@ router = APIRouter()
 # WebSocket routers handle their own auth and are mounted first so they don't
 # inherit HTTP security dependencies from the parent router.
 router.include_router(lsp, tags=["LSP"])
+# the player asks for these itself, with the token in the address (checked there)
+router.include_router(small_video, prefix="/small-video", tags=["Small video"])
 
 router.include_router(
     auth,

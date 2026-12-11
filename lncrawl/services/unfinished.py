@@ -18,6 +18,7 @@ import sqlmodel as sq
 from ..context import ctx
 from ..dao import Chapter, Job, Novel
 from ..enums import JobStatus, JobType
+from .podcasts import TAG as PODCAST
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +120,15 @@ def find(kind: str = "all", keep_top: int = 0, unranked: bool = True) -> Dict[st
                 sq.func.max(Chapter.created_at),
             ).group_by(sq.col(Chapter.novel_id), sq.col(Chapter.is_done))
         ).all()
-        novels = sess.exec(sq.select(Novel.id, Novel.title, Novel.url, Novel.extra)).all()
+        novels = sess.execute(
+            sa.select(
+                sq.col(Novel.id),
+                sq.col(Novel.title),
+                sq.col(Novel.url),
+                sq.col(Novel.extra),
+                sq.col(Novel.tags),
+            )
+        ).all()
     chapters: Dict[str, Tuple[int, int]] = {}
     newest_done: Dict[str, int] = {}
     oldest_missing: Dict[str, int] = {}
@@ -134,7 +143,9 @@ def find(kind: str = "all", keep_top: int = 0, unranked: bool = True) -> Dict[st
     kept_ids, kept_urls, kept_domains = _kept_by_downloads()
     remove: List[Dict[str, Any]] = []
     kept = behind = ranked_kept = 0
-    for novel_id, title, url, extra in novels:
+    for novel_id, title, url, extra, tags in novels:
+        if PODCAST in (tags or []):
+            continue  # only its newest episodes are ever kept: never unfinished
         total, done = chapters.get(novel_id, (0, 0))
         if total and done >= total:
             continue  # every chapter is here

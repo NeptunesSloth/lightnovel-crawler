@@ -26,7 +26,7 @@ def has_chapter_content(body: str) -> bool:
 
 _SKIPPED = frozenset({"script", "style", "template"})
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
-_MEDIA = frozenset({"img", "video"})
+_MEDIA = frozenset({"img", "video", "audio"})
 
 
 @lru_cache(maxsize=512)
@@ -93,5 +93,8 @@ def _has_content_slow(body: str) -> bool:
         text = text.replace(notice, "").strip(". \t\r\n\u200b\ufeff")
     return bool(
         text
-        or any(str(media.get("src", "")).strip() for media in soup.select("img[src], video[src]"))
+        or any(
+            str(media.get("src", "")).strip()
+            for media in soup.select("img[src], video[src], audio[src]")
+        )
     )

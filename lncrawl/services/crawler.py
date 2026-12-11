@@ -20,6 +20,7 @@ from ..utils.chapter_content import has_chapter_content
 from ..utils.sitemap import collect_sitemap_urls, learn_shapes, title_from_url
 from ..utils.time_utils import current_timestamp
 from ..utils.url_tools import extract_host
+from . import novel_fix
 
 logger = logging.getLogger(__name__)
 
@@ -324,6 +325,8 @@ class CrawlerService:
             if isinstance(alt_titles, list) and alt_titles:
                 extra["alt_titles"] = [str(t) for t in alt_titles if t][:50]
             novel.extra = extra
+            # a title, kind or poster put right by hand stays right
+            novel_fix.keep_fixes(novel)
 
             # save updates
             with ctx.db.session() as sess:
@@ -346,11 +349,12 @@ class CrawlerService:
                     sess.merge(novel)
                     sess.commit()
 
-            # download cover
-            crawler.download_cover(
-                novel.cover_url or "",
-                ctx.files.resolve(novel.cover_file),
-            )
+            # download cover (unless one was chosen by hand)
+            if not novel_fix.has_own_cover(novel):
+                crawler.download_cover(
+                    novel.cover_url or "",
+                    ctx.files.resolve(novel.cover_file),
+                )
 
             # update output path time (prevents cleaner to delete it)
             ctx.files.utime(f"novels/{novel.id}")

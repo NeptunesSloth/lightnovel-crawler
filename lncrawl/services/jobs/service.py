@@ -884,6 +884,28 @@ class JobService:
             type=JobType.EXPORT_SOURCE,
         )
 
+    def _listed(self, user: User, urls: List[str]) -> List[str]:
+        """The links, with each that lists titles (an artist's page) replaced by those titles.
+
+        For sources that say which of their links are lists (``is_list``, ``list_of``).
+        """
+        found: List[str] = []
+        for url in urls:
+            try:
+                crawler = ctx.sources.get_crawler(ctx.sources.get_domain(url))
+                listing = bool(getattr(crawler, "is_list", lambda _: False)(url))
+            except Exception:
+                listing = False
+            if not listing:
+                found.append(url)
+                continue
+            with ctx.crawler.prepare_crawler(user.id, url) as instance:
+                titles = list(getattr(instance, "list_of")(url))
+            if not titles:
+                raise ServerErrors.no_novels_to_download.with_extra(f"{url} lists nothing")
+            found += titles
+        return found
+
     def bulk_download(
         self,
         user: User,
@@ -900,7 +922,7 @@ class JobService:
         """
         by_site: dict = {}
         unknown: List[str] = []
-        for url in dict.fromkeys(str(u) for u in urls if u):
+        for url in dict.fromkeys(self._listed(user, [str(u) for u in urls if u])):
             try:
                 site = ctx.sources.get_domain(url)
                 ctx.sources.get_source(site)

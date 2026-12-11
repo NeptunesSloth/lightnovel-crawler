@@ -81,6 +81,10 @@ class ImportVideosRequest(BaseModel):
     kind: Optional[Literal["movie", "tv"]] = Field(
         default=None, description="A film or a show; blank: one video is a film, several a show"
     )
+    delete_originals: bool = Field(
+        default=False,
+        description="Delete each video file once the library has its copy, to free the space",
+    )
 
 
 class NewFolderRequest(BaseModel):

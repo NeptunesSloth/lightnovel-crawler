@@ -261,6 +261,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
     max-height: 260px; overflow: auto;
   }
   .log-ok { color: var(--leaf); }
+  #games-list { list-style: none; padding: 0; }
+  #games-list li { margin: 12px 0; }
+  #games-list button { margin: 6px 8px 0 0; }
+  #watch-list, #watch-recent { list-style: none; padding: 0; }
+  #watch-list li, #watch-recent li { margin: 8px 0; }
+  #watch-list button { margin-left: 8px; }
   .log-err { color: var(--rose); }
   .log-info { color: var(--sky); }
   .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; }
@@ -408,6 +414,10 @@ _TOOLS_HTML = """<!DOCTYPE html>
   <button class="go secondary" data-go="import">Import books<small>From a ZIP or e-book files</small></button>
   <button class="go secondary" data-go="zip">Make a ZIP<small>Of the books you already have</small></button>
   <button class="go secondary" data-go="library">Library and drives<span id="library-dot" class="dot hidden"></span><small>Where it is, moving it, backups</small></button>
+  <button class="go secondary" data-go="space">Space<small>What it takes, making it smaller</small></button>
+  <button class="go secondary" data-go="offline">No internet<small>Ready to go offline, phones, other devices</small></button>
+  <button class="go secondary" data-go="games">Games<small>DRM-free games, ready for no signal</small></button>
+  <button class="go secondary" data-go="watch">Watched folders<small>Add what your downloads folder gets, by itself</small></button>
   <button class="go secondary" data-go="repair">Repair a novel<small>Fill in missing chapters</small></button>
   <button class="go secondary" data-go="alerts">Alerts<small>Tell me when a download ends</small></button>
   <div class="rule"></div>
@@ -692,7 +702,49 @@ _TOOLS_HTML = """<!DOCTYPE html>
         <option value="tv">A TV show</option>
       </select>
     </div>
+    <label class="check" title="Frees the space the originals take. Each file is deleted for good (not to the Recycle Bin) only once the library's copy of it is complete; subtitles and posters stay."><input id="videos-delete" type="checkbox" /> Delete the originals once they are in the library</label>
     <button id="videos-add" class="secondary">Add to the library</button>
+    <h3>Music and audiobooks on this computer</h3>
+    <p class="hint">Streaming apps' downloads stop playing after about a month with no signal; these
+      are yours for good. Choose a folder: each album (or book) in it becomes a title, its files the
+      tracks, in order by their tags. Files on the library's own drive are not copied.</p>
+    <label for="audio-path">The folder (or one file)</label>
+    <div class="row picker-row">
+      <input id="audio-path" type="text" placeholder="e.g. D:\\Music or D:\\Audiobooks\\Dune" />
+      <button type="button" class="secondary browse" data-for="audio-path">A folder…</button>
+    </div>
+    <div class="row">
+      <select id="audio-kind" style="flex:0 1 220px" title="What it is">
+        <option value="music" selected>Music</option>
+        <option value="audiobook">Audiobooks</option>
+      </select>
+      <button id="audio-add" class="secondary" style="margin-top:0">Add to the library</button>
+    </div>
+    <p class="muted" id="audio-text" aria-live="polite"></p>
+    <h3>Comics on this computer</h3>
+    <p class="hint">Choose a folder of CBZ or CBR files: the issues of each series become one
+      title, in issue order (by the ComicInfo inside each file, else by its name), shelved under
+      Comics in the Reader.</p>
+    <label for="comic-path">The folder (or one file)</label>
+    <div class="row picker-row">
+      <input id="comic-path" type="text" placeholder="e.g. D:\\Comics" />
+      <button type="button" class="secondary browse" data-for="comic-path">A folder…</button>
+      <button id="comic-add" class="secondary" style="margin-top:0">Add to the library</button>
+    </div>
+    <p class="muted" id="comic-text" aria-live="polite"></p>
+    <h3>Follow a podcast</h3>
+    <p class="hint">Paste the podcast's feed address (its RSS link: the podcast's site, or a
+      directory like Podcast Index, shows it). Its newest 10 episodes are downloaded now, and new
+      ones each time you press Grab everything while there is signal.</p>
+    <div class="row">
+      <input id="pod-url" type="text" placeholder="e.g. https://feeds.example.com/show.rss" />
+      <button id="pod-go" class="secondary" style="margin-top:0">Follow</button>
+    </div>
+    <p class="muted" id="pod-text" aria-live="polite"></p>
+    <h3>Follow a YouTube channel</h3>
+    <p class="hint">Add the channel's link (e.g. https://www.youtube.com/@name) as you add any
+      video. Its uploads are kept oldest first, and new ones are fetched each time you press Grab
+      everything.</p>
   </section>
 
   <section class="pane" data-pane="zip">
@@ -852,6 +904,75 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
 
     </details>
+    <details class="fold" id="fold-takein">
+      <summary>Take in another laptop's library</summary>
+    <p class="hint">Plug in the other laptop's library drive and choose its library folder (the one
+      with <code>sqlite.db</code> in it). Every title it has that yours does not is copied in, with
+      its chapters, pages, videos and cover. Titles you already have are left as they are, and
+      nothing on the other drive is changed. E-books are not copied: they are made again when needed.</p>
+    <label for="takein-folder">Their library folder</label>
+    <div class="row">
+      <input id="takein-folder" type="text" placeholder="e.g. F:\\LNCrawl" />
+      <button type="button" class="secondary browse" data-for="takein-folder" style="margin-top:0">Browse…</button>
+      <button id="takein-go" class="secondary" style="margin-top:0">Take in what's new</button>
+      <button id="takein-stop" class="secondary hidden" style="margin-top:0">Stop</button>
+    </div>
+    <p class="muted" id="takein-text" aria-live="polite"></p>
+
+    </details>
+    <details class="fold" id="fold-swap">
+      <summary>Swap with a USB stick</summary>
+    <p class="hint">A stick passed from laptop to laptop carries titles round the unit. Swapping
+      takes in what the stick has that you don't, then leaves on it what it lacks (your favourites
+      and best rated first) until it is nearly full, and your ratings with them: the next laptop
+      sees who liked what. Adult titles go on the stick only when ticked below.</p>
+    <label for="swap-folder">The stick</label>
+    <div class="row">
+      <input id="swap-folder" type="text" placeholder="e.g. E:\\" />
+      <button type="button" class="secondary browse" data-for="swap-folder" style="margin-top:0">Browse…</button>
+    </div>
+    <label for="swap-name">Your name, shown with your ratings</label>
+    <div class="row">
+      <input id="swap-name" type="text" maxlength="40" placeholder="e.g. Cpl Ramos" />
+    </div>
+    <label class="check"><input type="checkbox" id="swap-adult" /> Leave adult titles on the stick too</label>
+    <div class="row">
+      <button id="swap-go" class="secondary" style="margin-top:0">Swap</button>
+      <button id="swap-stop" class="secondary hidden" style="margin-top:0">Stop</button>
+    </div>
+    <p class="muted" id="swap-text" aria-live="polite"></p>
+
+    </details>
+    <details class="fold" id="fold-mirror" open>
+      <summary>Second copy on another drive</summary>
+    <p class="hint">Keeps a full copy of the library in a folder on another drive, brought up to
+      date once a day while that drive is plugged in. Only what is new or changed is copied, and
+      nothing is removed from the copy, so a title deleted by mistake is still there. If a file
+      cannot be read for the copy, you are told: it is a sign the library's drive is failing.</p>
+    <label for="mirror-folder">Folder</label>
+    <div class="row">
+      <input id="mirror-folder" type="text" placeholder="e.g. E:\\LNCrawl copy" />
+      <button type="button" class="secondary browse" data-for="mirror-folder" style="margin-top:0">Browse…</button>
+      <button id="mirror-save" class="secondary" style="margin-top:0">Keep the copy here</button>
+      <button id="mirror-now" class="secondary" style="margin-top:0">Copy now</button>
+    </div>
+    <p class="muted" id="mirror-text"></p>
+    <p class="log-err hidden" id="mirror-warn" role="alert"></p>
+
+    </details>
+    <details class="fold" id="fold-backup">
+      <summary>Backup</summary>
+    <p class="hint">One ZIP of the database and every downloaded novel, saved to the library's
+      exports folder and your Desktop.</p>
+    <button id="backup-btn" class="secondary" style="margin-top:0">Create a backup</button>
+
+    </details>
+  </section>
+
+  <section class="pane" data-pane="space">
+    <h2>Space</h2>
+    <p class="hint">What the library takes on its drive, and ways to make it take less.</p>
+
     <details class="fold" id="fold-space" open>
       <summary>Space</summary>
     <p class="hint" id="storage-line">Sign in to see disk usage.</p>
@@ -887,7 +1008,9 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <details class="fold" id="fold-covers">
       <summary>Covers</summary>
     <p class="hint">A novel whose cover could not be downloaded gets a pattern of coloured
-      shapes instead. This fetches those covers again from their sites.</p>
+      shapes instead. This fetches those covers again from their sites. Films and shows
+      showing a still from the video or a site's thumbnail get their real poster, found by
+      name (and year) in the free Cinemeta catalogue; a poster of your own is kept.</p>
     <button id="covers-find" class="secondary" style="margin-top:0">Fetch missing covers</button>
     <p class="muted" id="covers-text"></p>
 
@@ -913,16 +1036,79 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
 
     </details>
-    <details class="fold" id="fold-backup">
-      <summary>Backup</summary>
-    <p class="hint">One ZIP of the database and every downloaded novel, saved to the library's
-      exports folder and your Desktop.</p>
-    <button id="backup-btn" class="secondary" style="margin-top:0">Create a backup</button>
+  </section>
+
+  <section class="pane" data-pane="offline">
+    <h2>No internet and other devices</h2>
+    <p class="hint">Getting ready to use the library with no connection, and who else may open it.</p>
+
+    <details class="fold" id="fold-deploy" open>
+      <summary>Ready to go with no internet</summary>
+    <p class="hint">Check this before you lose the connection. A ✓ works with no internet;
+      a ✗ needs fixing while you still have one.</p>
+    <div class="row checkbox">
+      <input id="offline-on" type="checkbox" />
+      <label for="offline-on" style="margin:0">Offline mode: never try the internet. Posters, updates
+        and downloads fail at once instead of waiting to time out. Turn it off to download again.</label>
+    </div>
+    <ul id="deploy-list"></ul>
+    <button id="deploy-check" class="secondary" style="margin-top:0">Check again</button>
+
+    </details>
+    <details class="fold" id="fold-grab" open>
+      <summary>Grab everything while you have signal</summary>
+    <p class="hint">One press gets all that needs a connection: a newer yt-dlp, missing covers
+      and posters, episode names for shows, then every chapter and episode not downloaded yet,
+      as much as fits on the drive. Leave the app running while there is signal.</p>
+    <div class="row">
+      <button id="grab-go" style="margin-top:0">Grab everything</button>
+    </div>
+    <ul id="grab-list" aria-live="polite"></ul>
+
+    </details>
+    <details class="fold" id="fold-plan">
+      <summary>Plan what to fetch before you go</summary>
+    <p class="hint">Picks whole titles not fully downloaded yet to fill the time away: what you
+      are reading or watching first, then favourites, what others liked, and the sites' best
+      ranked. The kinds take turns, and it stops when the time or the room is filled.</p>
+    <div class="row">
+      <label for="plan-months" style="margin:0">Months away</label>
+      <input id="plan-months" type="number" min="1" max="24" value="6" style="width:5em" />
+      <label for="plan-hours" style="margin:0">Hours a day</label>
+      <input id="plan-hours" type="number" min="0.5" max="16" step="0.5" value="2" style="width:5em" />
+      <label for="plan-space" style="margin:0">Room in GB (blank: all free space)</label>
+      <input id="plan-space" type="number" min="0" style="width:7em" />
+    </div>
+    <div class="row" id="plan-kinds">
+      <label class="check"><input type="checkbox" value="novel" checked /> Novels</label>
+      <label class="check"><input type="checkbox" value="manga" checked /> Manga</label>
+      <label class="check"><input type="checkbox" value="anime" checked /> Anime</label>
+      <label class="check"><input type="checkbox" value="tv" checked /> TV shows</label>
+      <label class="check"><input type="checkbox" value="movie" checked /> Films</label>
+      <label class="check"><input type="checkbox" id="plan-adult" /> Adult titles too</label>
+    </div>
+    <div class="row">
+      <button id="plan-go" class="secondary" style="margin-top:0">Make a plan</button>
+      <button id="plan-fetch" class="secondary hidden" style="margin-top:0">Fetch it all</button>
+    </div>
+    <p class="muted" id="plan-text" aria-live="polite"></p>
+    <ul id="plan-list"></ul>
 
     </details>
     <details class="fold" id="fold-phone">
       <summary>Read on your phone</summary>
     <p class="hint">Shows a code to scan. Your phone has to be on the same Wi-Fi as this computer.</p>
+    <div class="row checkbox">
+      <input id="devices-on" type="checkbox" />
+      <label for="devices-on" style="margin:0">Let phones and other computers on this network open the
+        app. Off: only this computer can. Leave it off on a shared network.</label>
+    </div>
+    <div id="devices-pass-row" class="row hidden">
+      <input id="devices-pass" type="password" autocomplete="new-password"
+        placeholder="New password (8 or more characters)" aria-label="New password for signing in from other devices" />
+      <button id="devices-save" class="secondary" style="margin-top:0">Set password and let them in</button>
+    </div>
+    <p class="muted" id="devices-text" aria-live="polite"></p>
     <button id="phone-btn" class="secondary" style="margin-top:0">Show the code</button>
     <div id="phone-box" class="hidden" style="margin-top:14px">
       <div id="phone-qr" style="background:#fff;display:inline-block;padding:10px;border-radius:10px"></div>
@@ -945,6 +1131,40 @@ _TOOLS_HTML = """<!DOCTYPE html>
     <label for="notify-webhook">Webhook URL (optional)</label>
     <input id="notify-webhook" type="text" placeholder="https://discord.com/api/webhooks/..." />
     <button id="notify-save">Save alerts</button>
+  </section>
+
+  <section class="pane" data-pane="watch">
+    <h2>Watched folders</h2>
+    <p class="hint">Choose the folder your download program saves into. Every minute the app
+      looks in it: each film, show, album, audiobook or comic that has finished arriving is added
+      to the library, and films and shows get their details when there is signal. Your files
+      stay where they are.</p>
+    <label for="watch-path">The folder</label>
+    <div class="row picker-row">
+      <input id="watch-path" type="text" placeholder="e.g. D:\\Downloads" />
+      <button type="button" class="secondary browse" data-for="watch-path">A folder…</button>
+      <button id="watch-add" class="secondary" style="margin-top:0">Watch</button>
+    </div>
+    <p class="muted" id="watch-text" aria-live="polite"></p>
+    <ul id="watch-list"></ul>
+    <h3>Added lately</h3>
+    <ul id="watch-recent"></ul>
+  </section>
+
+  <section class="pane" data-pane="games">
+    <h2>Games on this computer</h2>
+    <p class="hint">DRM-free games (GOG, itch.io, Humble) play with no signal. Choose the folder of
+      one game, or a folder of them: each is listed with a Play button, and checked for a store's
+      sign-in (Steam, Epic, Ubisoft, EA) that may stop it starting offline. Start each one once
+      while you still have signal, too: some ask for a first sign-in all the same.</p>
+    <label for="games-path">The folder</label>
+    <div class="row picker-row">
+      <input id="games-path" type="text" placeholder="e.g. D:\\Games or C:\\GOG Games" />
+      <button type="button" class="secondary browse" data-for="games-path">A folder…</button>
+      <button id="games-add" class="secondary" style="margin-top:0">Add</button>
+    </div>
+    <p class="muted" id="games-text" aria-live="polite"></p>
+    <ul id="games-list"></ul>
   </section>
 
   <section class="pane" data-pane="repair">
@@ -1073,7 +1293,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
 
   // ---- the menu: one task on screen at a time ----
-  var PANES = ["download", "pick", "browse", "import", "zip", "library", "repair", "alerts"];
+  var PANES = ["download", "pick", "browse", "import", "zip", "library", "space", "offline", "games", "watch", "repair", "alerts"];
   function showPane(name) {
     if (PANES.indexOf(name) < 0) name = "download";
     document.querySelectorAll(".pane[data-pane]").forEach(function (pane) {
@@ -1086,7 +1306,11 @@ _TOOLS_HTML = """<!DOCTYPE html>
     try { history.replaceState(null, "", "#" + name); } catch (e) {}
     if (name === "pick" && token()) loadPickSites();
     if (name === "zip" && token()) loadZipTitles();
-    if (name === "library" && token()) { loadMove(); loadPlaces(); loadStorage(); loadBooks(); loadWebp(); }
+    if (name === "library" && token()) { loadMove(); loadPlaces(); loadBooks(); loadMirror(); loadTakeIn(); loadSwap(); }
+    if (name === "space" && token()) { loadStorage(); loadWebp(); }
+    if (name === "offline" && token()) { loadDeploy(); loadDevices(); loadGrab(); }
+    if (name === "games" && token()) loadGames();
+    if (name === "watch" && token()) loadWatch();
   }
   document.querySelectorAll(".menu button.go").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2563,6 +2787,140 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
   document.getElementById("import-local").addEventListener("click", function () { chooseLocalFile(); });
 
+  // Music and audiobooks on this computer
+  var audioTimer = null;
+  function showAudio(st) {
+    document.getElementById("audio-text").textContent = st.error ? "Could not add them: " + st.error
+      : st.running ? "Adding " + st.done + " of " + (st.titles || "?") + " album(s): " + st.files + " file(s) so far" + (st.current ? " (" + st.current + ")" : "") + "…"
+      : st.titles ? "Added " + st.files + " file(s) in " + st.titles + " title(s)." + (st.failed ? " " + st.failed + " could not be added." : "") + " Find them in the Reader."
+      : "";
+    document.getElementById("audio-add").disabled = !!st.running;
+    if (st.running && !audioTimer) audioTimer = setInterval(function () { api("/admin/import-audio", { method: "GET" }).then(showAudio).catch(function () {}); }, 2000);
+    if (!st.running && audioTimer) { clearInterval(audioTimer); audioTimer = null; }
+  }
+  document.getElementById("audio-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("audio-path").value.trim();
+    if (!path) { log("Choose the folder first.", "log-err"); return; }
+    api("/admin/import-audio", { method: "POST", body: JSON.stringify({ path: path, kind: document.getElementById("audio-kind").value }) })
+      .then(showAudio).catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
+  });
+
+  // Games on this computer
+  function showGames(games) {
+    var list = document.getElementById("games-list");
+    list.innerHTML = "";
+    if (!games.length) { document.getElementById("games-text").textContent = "No games added yet."; return; }
+    var bad = games.filter(function (g) { return g.problems.length; }).length;
+    document.getElementById("games-text").textContent = games.length + " game(s)" + (bad ? "; " + bad + " may not start offline." : ", all ready for no signal.");
+    games.forEach(function (g) {
+      var li = document.createElement("li");
+      var name = document.createElement("strong"); name.textContent = g.name;
+      var state = document.createElement("span"); state.className = "muted";
+      state.textContent = g.problems.length ? " ⚠ " + g.problems.join("; ") : " ✓ Plays offline";
+      var play = document.createElement("button"); play.className = "secondary"; play.textContent = "▶ Play";
+      play.disabled = g.problems.indexOf("Its program is missing") >= 0;
+      play.addEventListener("click", function () {
+        api("/admin/games/play", { method: "POST", body: JSON.stringify({ folder: g.folder }) })
+          .then(function () { log("Started " + g.name + ".", "log-ok"); })
+          .catch(function (e) { log("Could not start " + g.name + ": " + e.message, "log-err"); });
+      });
+      var drop = document.createElement("button"); drop.className = "secondary"; drop.textContent = "Remove";
+      drop.title = "Take it off this list; its files stay";
+      drop.addEventListener("click", function () {
+        api("/admin/games", { method: "DELETE", body: JSON.stringify({ folder: g.folder }) }).then(showGames);
+      });
+      li.appendChild(name); li.appendChild(state); li.appendChild(document.createElement("br"));
+      li.appendChild(play); li.appendChild(drop);
+      list.appendChild(li);
+    });
+  }
+  function loadGames() { api("/admin/games", { method: "GET" }).then(showGames).catch(function () {}); }
+  document.getElementById("games-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("games-path").value.trim();
+    if (!path) { log("Choose the folder first.", "log-err"); return; }
+    api("/admin/games", { method: "POST", body: JSON.stringify({ path: path }) })
+      .then(function (r) { log(r.added + " game(s) added.", "log-ok"); showGames(r.games); })
+      .catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
+  });
+
+  // Watched folders
+  function showWatch(st) {
+    var list = document.getElementById("watch-list");
+    list.innerHTML = "";
+    document.getElementById("watch-text").textContent = st.folders.length
+      ? "Looking in " + st.folders.length + " folder(s) every minute while the app is open." : "No folder watched yet.";
+    st.folders.forEach(function (f) {
+      var li = document.createElement("li");
+      var name = document.createElement("strong"); name.textContent = f;
+      var drop = document.createElement("button"); drop.className = "secondary"; drop.textContent = "Stop watching";
+      drop.addEventListener("click", function () {
+        api("/admin/watch", { method: "DELETE", body: JSON.stringify({ path: f }) }).then(showWatch);
+      });
+      li.appendChild(name); li.appendChild(drop);
+      list.appendChild(li);
+    });
+    var recent = document.getElementById("watch-recent");
+    recent.innerHTML = "";
+    if (!st.recent.length) { var none = document.createElement("li"); none.className = "muted"; none.textContent = "Nothing yet."; recent.appendChild(none); }
+    st.recent.forEach(function (r) {
+      var li = document.createElement("li");
+      var what = [["videos", "film/show"], ["audio", "album"], ["comics", "comic series"]]
+        .filter(function (k) { return r[k[0]] !== undefined; })
+        .map(function (k) { return r[k[0]] + " " + k[1] + "(s)"; }).join(", ");
+      li.textContent = new Date(r.at * 1000).toLocaleString() + " · " + r.name + " · "
+        + (r.error ? "⚠ could not add: " + r.error : "✓ " + what);
+      recent.appendChild(li);
+    });
+  }
+  function loadWatch() { api("/admin/watch", { method: "GET" }).then(showWatch).catch(function () {}); }
+  document.getElementById("watch-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("watch-path").value.trim();
+    if (!path) { log("Choose the folder first.", "log-err"); return; }
+    api("/admin/watch", { method: "POST", body: JSON.stringify({ path: path }) })
+      .then(function (st) { log("Watching " + path + ".", "log-ok"); showWatch(st); })
+      .catch(function (e) { log("Could not watch it: " + e.message, "log-err"); });
+  });
+
+  // Comics on this computer
+  var comicTimer = null;
+  function showComics(st) {
+    document.getElementById("comic-text").textContent = st.error ? "Could not add them: " + st.error
+      : st.running ? "Adding " + st.done + " of " + (st.titles || "?") + " series: " + st.issues + " issue(s) so far" + (st.current ? " (" + st.current + ")" : "") + "…"
+      : st.titles ? "Added " + st.issues + " issue(s) in " + st.titles + " series." + (st.failed ? " " + st.failed + " could not be added." : "") + " Find them in the Reader under Comics."
+      : "";
+    document.getElementById("comic-add").disabled = !!st.running;
+    if (st.running && !comicTimer) comicTimer = setInterval(function () { api("/admin/import-comics", { method: "GET" }).then(showComics).catch(function () {}); }, 2000);
+    if (!st.running && comicTimer) { clearInterval(comicTimer); comicTimer = null; }
+  }
+  document.getElementById("comic-add").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var path = document.getElementById("comic-path").value.trim();
+    if (!path) { log("Choose the folder first.", "log-err"); return; }
+    api("/admin/import-comics", { method: "POST", body: JSON.stringify({ path: path }) })
+      .then(showComics).catch(function (e) { log("Could not add them: " + e.message, "log-err"); });
+  });
+
+  // Podcasts
+  var podTimer = null;
+  function showPod(st) {
+    document.getElementById("pod-text").textContent = st.running ? "Getting " + (st.current || "the podcast") + ": " + st.got + " episode(s) downloaded so far…"
+      : st.got || st.new || st.failed || st.error ? st.new + " episode(s) listed, " + st.got + " downloaded." + (st.failed ? " " + st.failed + " could not be." : "") + (st.error ? " " + st.error : "") + " Find it in the Reader under Podcasts."
+      : "";
+    document.getElementById("pod-go").disabled = !!st.running;
+    if (st.running && !podTimer) podTimer = setInterval(function () { api("/admin/podcasts", { method: "GET" }).then(showPod).catch(function () {}); }, 2000);
+    if (!st.running && podTimer) { clearInterval(podTimer); podTimer = null; }
+  }
+  document.getElementById("pod-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var url = document.getElementById("pod-url").value.trim();
+    if (!url) { log("Paste the podcast's feed address first.", "log-err"); return; }
+    api("/admin/podcasts", { method: "POST", body: JSON.stringify({ url: url }) })
+      .then(function (st) { st.running = true; showPod(st); }).catch(function (e) { log("Could not follow it: " + e.message, "log-err"); });
+  });
+
   // A film or a show on this computer, added to the library to watch.
   var VIDEOS = ".mp4,.m4v,.mkv,.webm,.avi,.mov,.ts,.wmv,.flv";
   document.getElementById("videos-file").addEventListener("click", function () {
@@ -2596,7 +2954,11 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (!requireAuth()) return;
     var path = document.getElementById("videos-path").value.trim();
     if (!path) { log("Choose the video file or the show's folder first.", "log-err"); return; }
+    var drop = document.getElementById("videos-delete").checked;
+    if (drop && !confirm("Delete the video files in " + path + " once each is in the library?\\n\\n" +
+        "They are deleted for good, not moved to the Recycle Bin. The library keeps its copies.")) return;
     addVideos({
+      delete_originals: drop,
       path: path,
       title: document.getElementById("videos-title").value.trim() || null,
       kind: document.getElementById("videos-kind").value || null
@@ -2775,6 +3137,262 @@ _TOOLS_HTML = """<!DOCTYPE html>
   }
   document.getElementById("books-all-drive").addEventListener("click", function () { moveAll("drive"); });
   document.getElementById("books-all-here").addEventListener("click", function () { moveAll("here"); });
+
+  // ---- Ready to go with no internet ----
+  function showDeploy(d) {
+    document.getElementById("offline-on").checked = !!d.offline;
+    var rows = [
+      [d.partial === 0 && d.details_only === 0, d.partial === 0 && d.details_only === 0
+        ? "Every one of the " + d.titles.toLocaleString() + " title(s) is fully downloaded."
+        : (d.partial + d.details_only).toLocaleString() + " of " + d.titles.toLocaleString() + " title(s) are not fully downloaded (" +
+          d.partial.toLocaleString() + " partly, " + d.details_only.toLocaleString() + " only their details). Finish them in the Reader."],
+      [!d.downloads_waiting, d.downloads_waiting ? d.downloads_waiting + " download(s) still running or waiting." : "No downloads left waiting."],
+      [d.free == null || d.free > 20e9, d.free == null ? "Free space unknown." : fmtSize(d.free) + " free on the library's drive."],
+      [d.ffmpeg, d.ffmpeg ? "Videos can be converted and shrunk." : "ffmpeg is missing: videos that need converting will not play."],
+      [d.calibre, d.calibre ? "Calibre is installed: every e-book format works." : "Calibre is not installed: only EPUB, text and JSON e-books can be made. Install it from calibre-ebook.com now."],
+      [d.second_copy, d.second_copy ? "A second copy is kept" + (d.second_copy_last ? ", last brought up to date " + new Date(d.second_copy_last * 1000).toLocaleString() : "") + "."
+        : "No second copy: if the drive fails, the library is gone. Set one up in Library and drives."],
+    ];
+    var list = document.getElementById("deploy-list");
+    list.innerHTML = "";
+    rows.forEach(function (r) {
+      var li = document.createElement("li");
+      li.textContent = (r[0] ? "✓ " : "✗ ") + r[1];
+      if (!r[0]) li.className = "log-err";
+      list.appendChild(li);
+    });
+  }
+  // ---- Grab everything while you have signal ----
+  var grabTimer = null;
+  var GRAB_STEPS = [["ytdlp", "yt-dlp"], ["covers", "Covers and posters"], ["names", "Episode names"], ["podcasts", "Podcasts"], ["channels", "YouTube channels"], ["downloads", "Downloads"], ["details", "Details (cast, ratings, backdrops)"]];
+  function showGrab(s) {
+    var list = document.getElementById("grab-list");
+    list.innerHTML = "";
+    if (s.running || Object.keys(s.steps || {}).length) {
+      GRAB_STEPS.forEach(function (step) {
+        var text = (s.steps || {})[step[0]] || (s.step === step[0] ? "Working…" : s.running ? "Waiting." : "Not done.");
+        var li = document.createElement("li");
+        li.textContent = step[1] + ": " + text;
+        if (/^Failed/.test(text)) li.className = "log-err";
+        list.appendChild(li);
+      });
+    }
+    document.getElementById("grab-go").disabled = !!s.running;
+    if (s.running && !grabTimer) grabTimer = setInterval(loadGrab, 2000);
+    if (!s.running && grabTimer) { clearInterval(grabTimer); grabTimer = null; }
+  }
+  function loadGrab() {
+    api("/admin/grab-all", { method: "GET" }).then(showGrab).catch(function () {});
+  }
+  document.getElementById("grab-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    api("/admin/grab-all", { method: "POST" }).then(showGrab)
+      .catch(function (e) { log("Could not start: " + e.message, "log-err"); });
+  });
+  // ---- Plan what to fetch before you go ----
+  var planned = [];
+  var KIND_NAMES = { novel: "novels", manga: "manga", anime: "anime", tv: "TV", movie: "films" };
+  function showPlan(p) {
+    planned = p.items || [];
+    var parts = Object.keys(p.by_kind || {}).filter(function (k) { return p.by_kind[k]; })
+      .map(function (k) { return p.by_kind[k] + " h of " + KIND_NAMES[k]; });
+    var text = planned.length
+      ? planned.length + " title(s), about " + p.hours + " of the " + p.wanted_hours + " hours wanted (" + parts.join(", ") +
+        "), needing about " + fmtSize(p.bytes) + " of " + fmtSize(p.room) + "."
+      : "Nothing to fetch: every title of those kinds is fully downloaded, or none fits.";
+    if (planned.length && p.hours < p.wanted_hours) text += " Not enough unfinished titles or room to fill it all: add more in the Reader first.";
+    if (p.too_big) text += " " + p.too_big + " title(s) left out for want of room.";
+    document.getElementById("plan-text").textContent = text;
+    var list = document.getElementById("plan-list");
+    list.innerHTML = "";
+    planned.forEach(function (item) {
+      var li = document.createElement("li");
+      li.textContent = item.title + " (" + KIND_NAMES[item.kind] + "): " + item.missing + " to fetch, about " + item.hours + " h, " + fmtSize(item.bytes);
+      list.appendChild(li);
+    });
+    document.getElementById("plan-fetch").classList.toggle("hidden", !planned.length);
+  }
+  document.getElementById("plan-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var kinds = [];
+    document.querySelectorAll("#plan-kinds input[value]").forEach(function (box) { if (box.checked) kinds.push(box.value); });
+    if (!kinds.length) { log("Tick at least one kind.", "log-err"); return; }
+    var body = {
+      months: Number(document.getElementById("plan-months").value) || 6,
+      hours: Number(document.getElementById("plan-hours").value) || 2,
+      space_gb: Number(document.getElementById("plan-space").value) || 0,
+      kinds: kinds,
+      adult: document.getElementById("plan-adult").checked,
+    };
+    document.getElementById("plan-text").textContent = "Planning…";
+    api("/admin/deploy-plan", { method: "POST", body: JSON.stringify(body) }).then(showPlan)
+      .catch(function (e) { document.getElementById("plan-text").textContent = ""; log("Could not plan: " + e.message, "log-err"); });
+  });
+  document.getElementById("plan-fetch").addEventListener("click", function () {
+    if (!requireAuth() || !planned.length) return;
+    var btn = this;
+    btn.disabled = true;
+    api("/job/create/bulk-download", { method: "POST", body: JSON.stringify({ urls: planned.map(function (i) { return i.url; }) }) })
+      .then(function (jobs) {
+        document.getElementById("plan-text").textContent = "Fetching " + planned.length + " title(s) in " + jobs.length +
+          " download(s), one per site. Watch them on the Jobs page; leave this running while there is a connection.";
+        btn.classList.add("hidden");
+      })
+      .catch(function (e) { log("Could not start the downloads: " + e.message, "log-err"); })
+      .then(function () { btn.disabled = false; });
+  });
+  function loadDeploy() {
+    api("/admin/deployment", { method: "GET" }).then(showDeploy).catch(function () {});
+  }
+  document.getElementById("deploy-check").addEventListener("click", function () { if (requireAuth()) loadDeploy(); });
+  document.getElementById("offline-on").addEventListener("change", function () {
+    var box = this;
+    if (!requireAuth()) { box.checked = !box.checked; return; }
+    api("/admin/offline", { method: "PUT", body: JSON.stringify({ on: box.checked }) })
+      .then(function (r) { box.checked = !!r.on; log(r.on ? "Offline mode is on." : "Offline mode is off: the app may use the internet again.", "log-info"); })
+      .catch(function (e) { box.checked = !box.checked; log("Could not change offline mode: " + e.message, "log-err"); });
+  });
+
+  // ---- Other devices on the network ----
+  function showDevices(d) {
+    document.getElementById("devices-on").checked = !!d.on;
+    document.getElementById("devices-pass-row").classList.add("hidden");
+    document.getElementById("devices-text").textContent = (d.on ? "Other devices may open the app; they sign in with the admin email and password."
+      : "Only this computer can open the app.") + (d.restart_needed ? " Close the app and open it again for this to take effect." : "");
+    lastDevices = d;
+  }
+  var lastDevices = null;
+  function loadDevices() {
+    api("/admin/other-devices", { method: "GET" }).then(showDevices).catch(function () {});
+  }
+  function turnDevices(on, password) {
+    api("/admin/other-devices", { method: "PUT", body: JSON.stringify({ on: on, password: password || "" }) })
+      .then(function (d) { document.getElementById("devices-pass").value = ""; showDevices(d); })
+      .catch(function (e) { log("Could not change that: " + e.message, "log-err"); if (lastDevices) showDevices(lastDevices); });
+  }
+  document.getElementById("devices-on").addEventListener("change", function () {
+    if (!requireAuth()) { this.checked = !this.checked; return; }
+    if (this.checked && lastDevices && lastDevices.weak_password) {
+      // the built-in password is "admin": anyone nearby could guess it
+      document.getElementById("devices-pass-row").classList.remove("hidden");
+      document.getElementById("devices-text").textContent = "Choose a password first: the built-in one is too easy to guess.";
+      document.getElementById("devices-pass").focus();
+      return;
+    }
+    turnDevices(this.checked);
+  });
+  document.getElementById("devices-save").addEventListener("click", function () {
+    turnDevices(true, document.getElementById("devices-pass").value);
+  });
+
+  // ---- Take in another laptop's library ----
+  var takeInTimer = null;
+  function showTakeIn(s) {
+    var text = "";
+    if (s.folder) {
+      var got = s.added.toLocaleString() + " of " + s.total.toLocaleString() + " new title(s) taken in";
+      text = s.running ? (s.total ? got + " (" + fmtSize(s.bytes || 0) + " so far)…" : "Reading the other library…")
+        : got + " from " + s.folder + ". " + s.already.toLocaleString() + " were here already." +
+          (s.failed ? " " + s.failed + " could not be taken in." : "");
+      if (s.error) text += " " + s.error;
+    }
+    document.getElementById("takein-text").textContent = text;
+    document.getElementById("takein-stop").classList.toggle("hidden", !s.running);
+    document.getElementById("takein-go").disabled = !!s.running;
+    if (s.running && !takeInTimer) takeInTimer = setInterval(loadTakeIn, 2000);
+    if (!s.running && takeInTimer) { clearInterval(takeInTimer); takeInTimer = null; }
+  }
+  var swapTimer = null;
+  function showSwap(s) {
+    var text = "";
+    if (s.folder) {
+      var done = s.picked_up + " title(s) taken off the stick, " + s.dropped_off + " left on it";
+      text = s.running ? (s.phase === "leaving titles" ? "Leaving titles on the stick: " : "Taking titles off the stick: ") +
+          done + " (" + fmtSize(s.bytes || 0) + " so far)…"
+        : "Swapped: " + done + "." +
+          (s.no_room ? " " + s.no_room + " did not fit." : "") +
+          (s.unplugged ? " " + s.unplugged + " are on your book drive, not plugged in." : "") +
+          (s.failed ? " " + s.failed + " could not be copied." : "") +
+          (s.error ? " " + s.error : "");
+    }
+    document.getElementById("swap-text").textContent = text;
+    document.getElementById("swap-stop").classList.toggle("hidden", !s.running);
+    document.getElementById("swap-go").disabled = !!s.running;
+    if (s.running && !swapTimer) swapTimer = setInterval(loadSwap, 2000);
+    if (!s.running && swapTimer) { clearInterval(swapTimer); swapTimer = null; }
+  }
+  function loadSwap() {
+    try { document.getElementById("swap-name").value = document.getElementById("swap-name").value || localStorage.getItem("lncrawl_swap_name") || ""; } catch (e) {}
+    api("/admin/swap", { method: "GET" }).then(showSwap).catch(function () {});
+  }
+  document.getElementById("swap-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var folder = document.getElementById("swap-folder").value.trim(), name = document.getElementById("swap-name").value.trim();
+    if (!folder) { log("Choose the stick first.", "log-err"); return; }
+    if (!name) { log("Put your name: it shows with your ratings on the other laptops.", "log-err"); return; }
+    try { localStorage.setItem("lncrawl_swap_name", name); } catch (e) {}
+    api("/admin/swap", { method: "POST", body: JSON.stringify({ folder: folder, name: name, adult: document.getElementById("swap-adult").checked }) })
+      .then(showSwap).catch(function (e) { log("Could not swap: " + e.message, "log-err"); });
+  });
+  document.getElementById("swap-stop").addEventListener("click", function () {
+    api("/admin/swap", { method: "DELETE" }).then(showSwap).catch(function () {});
+  });
+  function loadTakeIn() {
+    api("/admin/take-in", { method: "GET" }).then(showTakeIn).catch(function () {});
+  }
+  document.getElementById("takein-go").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var folder = document.getElementById("takein-folder").value.trim();
+    if (!folder) { log("Choose the other library's folder first.", "log-err"); return; }
+    api("/admin/take-in", { method: "POST", body: JSON.stringify({ folder: folder }) }).then(showTakeIn)
+      .catch(function (e) { log("Could not take in that library: " + e.message, "log-err"); });
+  });
+  document.getElementById("takein-stop").addEventListener("click", function () {
+    api("/admin/take-in", { method: "DELETE" }).then(showTakeIn).catch(function () {});
+  });
+
+  // ---- Second copy on another drive ----
+  var mirrorTimer = null;
+  function showMirror(s) {
+    var input = document.getElementById("mirror-folder");
+    if (s.folder && document.activeElement !== input) input.value = s.folder;
+    var text = !s.folder ? "No second copy is kept."
+      : s.running ? "Copying: " + s.files.toLocaleString() + " file(s), " + fmtSize(s.bytes) + " so far…"
+      : !s.reachable ? "The copy's folder cannot be reached: plug in its drive and it is brought up to date within the hour."
+      : s.last ? "Up to date as of " + new Date(s.last * 1000).toLocaleString() + " (" + fmtSize(s.last_size || 0) + " copied that time)."
+      : "Not copied yet: press Copy now, or it starts by itself within the hour.";
+    if (s.error) text += " Last try failed: " + s.error;
+    if (s.books_left_out && !s.running) text += " " + s.books_left_out + " title(s) on the book drive are not in it: plug that drive in and press Copy now.";
+    document.getElementById("mirror-text").textContent = text;
+    var warn = document.getElementById("mirror-warn");
+    warn.classList.toggle("hidden", !s.unreadable_count);
+    if (s.unreadable_count) {
+      warn.textContent = "⚠ " + s.unreadable_count + " file(s) on the library's drive could not be read for the copy. " +
+        "That is a sign the drive is failing: keep the copy safe, and move the library to a healthy drive soon. " +
+        "For example: " + s.unreadable.slice(0, 5).join(", ");
+    }
+    if (s.running && !mirrorTimer) mirrorTimer = setInterval(loadMirror, 3000);
+    if (!s.running && mirrorTimer) { clearInterval(mirrorTimer); mirrorTimer = null; }
+  }
+  function loadMirror() {
+    api("/admin/second-copy", { method: "GET" }).then(showMirror).catch(function () {});
+  }
+  document.getElementById("mirror-save").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var folder = document.getElementById("mirror-folder").value.trim();
+    if (!folder && !confirm("Stop keeping a second copy? The copy already made stays where it is.")) return;
+    api("/admin/second-copy", { method: "PUT", body: JSON.stringify({ folder: folder }) })
+      .then(function (s) {
+        showMirror(s);
+        if (s.folder) return api("/admin/second-copy", { method: "POST" }).then(showMirror);
+      })
+      .catch(function (e) { log("Could not keep the copy there: " + e.message, "log-err"); });
+  });
+  document.getElementById("mirror-now").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    api("/admin/second-copy", { method: "POST" }).then(showMirror)
+      .catch(function (e) { log("Could not copy now: " + e.message, "log-err"); });
+  });
 
   function loadMove() {
     api("/admin/library/location", { method: "GET" }).then(showMove).catch(function () {});
@@ -3183,10 +3801,11 @@ _TOOLS_HTML = """<!DOCTYPE html>
       if (r.fetching && r.fetching.running) { showCovers(r.fetching); watchCovers(); return; }
       var none = r.no_address ? " " + r.no_address + " more have no cover address yet: refresh those novels to get one." : "";
       if (!r.count) {
-        document.getElementById("covers-text").textContent = "No drawn covers to fetch." + none;
+        document.getElementById("covers-text").textContent = "No drawn covers or missing posters to fetch." + none;
         busy(btn, false); return;
       }
-      if (!confirm("Fetch " + r.count + " cover(s) again from their sites? It runs in the background." + none)) { busy(btn, false); document.getElementById("covers-text").textContent = ""; return; }
+      var films = r.posters ? " That includes looking up " + r.posters + " film/show poster(s) by name." : "";
+      if (!confirm("Fetch " + r.count + " cover(s)? It runs in the background." + films + none)) { busy(btn, false); document.getElementById("covers-text").textContent = ""; return; }
       return api("/admin/covers", { method: "POST" }).then(function (s) { showCovers(s); watchCovers(); });
     }).catch(function (e) {
       document.getElementById("covers-text").textContent = "Could not fetch covers: " + e.message; busy(btn, false);

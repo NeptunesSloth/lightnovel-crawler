@@ -32,7 +32,7 @@ async function open(browser, storage) {
     (s || []).forEach(([k, v]) => localStorage.setItem(k, v));
   }, [TOKEN, storage]);
   await page.goto(READER);
-  await page.waitForFunction(() => /novel\(s\)/.test(document.getElementById("lib-status").textContent));
+  await page.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
   await page.waitForTimeout(800);
   return page;
 }
@@ -129,7 +129,7 @@ async function clearFilters(page) {
 
   console.log("Novels with only their details");
   await A.check("#lib-noch"); await A.waitForTimeout(300);
-  check("No chapters yet leaves out a downloaded novel", /75 novel/.test(await status(A)) && !(await titles(A)).includes("Reading Now"), await status(A));
+  check("No chapters yet leaves out a downloaded novel", /75 title/.test(await status(A)) && !(await titles(A)).includes("Reading Now"), await status(A));
   await A.uncheck("#lib-noch");
   await A.selectOption("#lib-dl", "started"); await A.waitForTimeout(300);
   check("Hide details-only leaves just the downloaded novel", JSON.stringify(await titles(A)) === '["Reading Now"]', await titles(A));
@@ -138,7 +138,7 @@ async function clearFilters(page) {
   await A.selectOption("#lib-dl", "partial"); await A.waitForTimeout(300);
   check("Partly downloaded shows none here", /No matches/.test(await status(A)), await status(A));
   await A.selectOption("#lib-dl", "none"); await A.waitForTimeout(300);
-  check("Details only leaves out the downloaded novel", /75 novel/.test(await status(A)), await status(A));
+  check("Details only leaves out the downloaded novel", /75 title/.test(await status(A)), await status(A));
   await A.selectOption("#lib-dl", "");
   check("the library starts as covers", await A.$eval("#lib-list", (l) => l.classList.contains("grid")));
   await A.click("#lib-layout");
@@ -161,7 +161,7 @@ async function clearFilters(page) {
   await A.click("#getch-btn"); await A.waitForTimeout(600);
   check("the novel page downloads its chapters", fetchBody && fetchBody.urls.length === 1, fetchBody);
   await A.click("#nav-back");
-  await A.waitForFunction(() => /novel\(s\)/.test(document.getElementById("lib-status").textContent));
+  await A.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
   await A.click("#lib-more summary");
   check("More offers every details-only novel", /75 details-only/.test(await A.textContent("#lib-getch")), await A.textContent("#lib-getch"));
   await A.click("#lib-more summary");
@@ -176,6 +176,21 @@ async function clearFilters(page) {
   check("chapters read are ticked and yours marked", JSON.stringify(marks) === '["✓","✓","▶","",""]', marks);
   await A.click("#rate-box span >> nth=3");
   check("a rating is kept", (await A.evaluate((id) => JSON.parse(localStorage.getItem("lncrawl_reader_ratings"))[id], IDS["Reading Now"])) === 4);
+  await A.route(/\/api\/novel\/[^/]+\/fix$/, (r) => {
+    const sent = JSON.parse(r.request().postData());
+    r.fulfill({ json: { id: IDS["Reading Now"], title: sent.title } });
+  });
+  await A.click("#fix-btn");
+  check("Fix details starts from the title's name", (await A.inputValue("#fix-name")) === "Reading Now" && (await A.isHidden("#fix-kind-row")));
+  await A.fill("#fix-name", "Reading Later"); await A.fill("#fix-year", "2001");
+  await A.click("#fix-save");
+  await A.waitForFunction(() => document.getElementById("fix-msg").textContent === "Saved.");
+  check("a fixed name and year show at once", (await A.textContent("#novel-title")) === "Reading Later (2001)");
+  await A.fill("#fix-name", "Reading Now"); await A.fill("#fix-year", "");
+  await A.click("#fix-save");
+  await A.waitForFunction(() => document.getElementById("novel-title").textContent === "Reading Now");
+  await A.click("#fix-close");
+  await A.unroute(/\/api\/novel\/[^/]+\/fix$/);
   await A.click("#prog-done"); await A.waitForTimeout(1000);
   const pos = await A.evaluate((id) => JSON.parse(localStorage.getItem("lncrawl_reader_pos"))[id], IDS["Reading Now"]);
   check("Mark finished goes to the end", pos.serial === 5 && pos.scroll === 1, pos);
@@ -192,7 +207,7 @@ async function clearFilters(page) {
   check("chapters are kept for offline", cached === 5, cached);
   await A.click(".chap >> nth=0"); await A.waitForTimeout(800);
   await A.click("#nav-back"); await A.click("#nav-back").catch(() => {});
-  await A.waitForFunction(() => /novel\(s\)/.test(document.getElementById("lib-status").textContent));
+  await A.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
   await search(A, "");
 
   console.log("Shelves, stats, backup");
@@ -314,7 +329,7 @@ async function clearFilters(page) {
   await K.route("**/api/books", (r) => r.fulfill({ json: {
     configured: true, plugged: false, folder: "F:\\Novels", on_drive: [IDS["Omniscient Reader"]], moving: {} } }));
   await K.reload();
-  await K.waitForFunction(() => /novel\(s\)/.test(document.getElementById("lib-status").textContent));
+  await K.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
   await K.waitForTimeout(600);
   await search(K, "omniscient");
   const away = await K.$eval("#lib-list .libcard", (c) => [c.classList.contains("away"), c.innerText]);
@@ -327,7 +342,7 @@ async function clearFilters(page) {
   await K.route("**/api/books/move", (r) => { moved = JSON.parse(r.request().postData());
     r.fulfill({ json: { configured: true, plugged: true, on_drive: [], moving: { running: false, total: 1 } } }); });
   await K.reload();
-  await K.waitForFunction(() => /novel\(s\)/.test(document.getElementById("lib-status").textContent));
+  await K.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
   await K.waitForTimeout(600);
   await search(K, "omniscient");
   await K.evaluate(() => document.getElementById("lib-select").click());
@@ -368,7 +383,7 @@ async function clearFilters(page) {
     await M.click("#prog-unread"); await M.waitForTimeout(3500);
     check("Mark unread forgets the place", await M.isHidden("#continue-btn"));
     await M.reload();
-    await M.waitForFunction(() => /novel\(s\)/.test(document.getElementById("lib-status").textContent));
+    await M.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
     await M.waitForTimeout(1500);  // the sync with the server has run
     const place = await M.evaluate((id) => JSON.parse(localStorage.getItem("lncrawl_reader_pos") || "{}")[id], IDS["Reading Now"]);
     check("and the sync does not bring it back", place && place.gone === true && !place.id, place);
@@ -442,9 +457,9 @@ async function clearFilters(page) {
   await U.evaluate(() => document.getElementById("lib-unfinished").click());
   await U.waitForTimeout(300);
   check("it offers details-only, partly downloaded or both, with counts",
-    /3 novel/.test(await U.textContent("#unf-details")) && /2 novel.*40 chapter/.test(await U.textContent("#unf-partial")) && /5 novel/.test(await U.textContent("#unf-all")));
+    /3 title/.test(await U.textContent("#unf-details")) && /2 title.*40 chapter/.test(await U.textContent("#unf-partial")) && /5 title/.test(await U.textContent("#unf-all")));
   await U.check('input[name="unf-kind"][value="partial"]');
-  check("the button counts the chosen kind", /Delete 2 novel/.test(await U.textContent("#unf-go")));
+  check("the button counts the chosen kind", /Delete 2 title/.test(await U.textContent("#unf-go")));
   if (process.env.SHOTS) await U.locator("#lib-unf").screenshot({ path: process.env.SHOTS + "/unfinished-choice.png" });
   U.once("dialog", (d) => d.accept());
   await U.click("#unf-go");
@@ -469,7 +484,7 @@ async function clearFilters(page) {
     check("Hide NSFW leaves out adult-tagged novels and says so", /1 NSFW hidden/.test(st), st);
     await search(N, "filler 00");
     check("they are not found by searching either", !/Filler 00/.test(await N.textContent("#lib-list")));
-    await N.reload(); await N.waitForFunction(() => /novel\(s\)/.test(document.getElementById("lib-status").textContent));
+    await N.reload(); await N.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
     check("it stays on after a reload", await N.$eval("#lib-nonsfw", (c) => c.checked));
     await N.click("#lib-filters-btn").catch(() => {});
     if (await N.isHidden("#lib-nonsfw")) await N.click("#lib-filters-btn");
@@ -478,6 +493,36 @@ async function clearFilters(page) {
     await N.uncheck("#lib-nonsfw");
     check("no errors hiding NSFW", N.errors.length === 0, N.errors);
     await N.close();
+  }
+
+  console.log("Adult PIN");
+  {
+    const P = await open(browser);
+    const answers = [];
+    P.on("dialog", (d) => (d.type() === "prompt" ? d.accept(answers.shift() || "") : d.accept()));
+    const hidden = async (page) => /1 NSFW hidden/.test(await page.textContent("#lib-status"));
+    const ticked = (page) => page.$eval("#lib-nonsfw", (c) => c.checked);
+    await P.click("#lib-filters-btn");
+    answers.push("1234");
+    await P.click("#lib-nsfw-pin"); await P.waitForTimeout(800);
+    check("setting a PIN hides adult titles", (await ticked(P)) && (await hidden(P)));
+    answers.push("9999");
+    await P.click("#lib-nonsfw"); await P.waitForTimeout(800);
+    check("a wrong PIN keeps them hidden", (await ticked(P)) && (await hidden(P)));
+    answers.push("1234");
+    await P.click("#lib-nonsfw"); await P.waitForTimeout(800);
+    check("the right PIN shows them", !(await ticked(P)) && !(await hidden(P)));
+    const Q = await open(browser);
+    check("another tab starts with them hidden", await hidden(Q));
+    await Q.close();
+    answers.push("1234", "");
+    await P.click("#lib-nsfw-pin"); await P.waitForTimeout(800);
+    let asked = 0;
+    P.on("dialog", (d) => { if (d.type() === "prompt") asked++; });
+    if (await ticked(P)) { await P.click("#lib-nonsfw"); await P.waitForTimeout(600); }
+    check("with the PIN removed they show with no PIN asked", !(await ticked(P)) && !(await hidden(P)) && asked === 0, asked);
+    check("no errors with the PIN", P.errors.length === 0, P.errors);
+    await P.close();
   }
 
   console.log("Reading screen");
@@ -551,7 +596,7 @@ async function clearFilters(page) {
     await S.evaluate((t) => localStorage.setItem("lncrawl_token", t), TOKEN);
     await S.evaluate(() => navigator.serviceWorker.ready);
     await S.goto(READER); // now under the service worker's control
-    await S.waitForFunction(() => /novel\(s\)/.test(document.getElementById("lib-status").textContent));
+    await S.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
     const kept = await S.evaluate(async ([t, novel]) => {
       const get = (u) => fetch(u, { headers: { Authorization: "Bearer " + t } });
       await get("/api/jobs?limit=5");
