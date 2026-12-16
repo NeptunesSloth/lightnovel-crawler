@@ -925,7 +925,7 @@ class ExportSourceHandler(BaseHandler):
                 self._notify_finish(
                     f"{self.job.extra.get('domain')}: export stopped after {done} of "
                     f"{total} novel(s). Resume it to carry on where it left off.",
-                    title="Lightnovel Crawler — export stopped",
+                    title="Sunken Library — export stopped",
                 )
         return ok
 
@@ -935,7 +935,7 @@ class ExportSourceHandler(BaseHandler):
             self._notify_finish(
                 f"{self.job.extra.get('domain')}: export failed — "
                 f"{first[0] if first else 'unknown error'}",
-                title="Lightnovel Crawler — export failed",
+                title="Sunken Library — export failed",
             )
         # Expected watchdog stops get a short message; worker stacks are saved
         # separately for diagnosis without filling the Activity view.
@@ -2010,9 +2010,7 @@ class ExportSourceHandler(BaseHandler):
         self.job.total = max(total, 1)
         ctx.job_notifier.notify(self.user, self.job)
 
-    def _notify_finish(
-        self, summary: str, title: str = "Lightnovel Crawler — export finished"
-    ) -> None:
+    def _notify_finish(self, summary: str, title: str = "Sunken Library — export finished") -> None:
         """Fire the configured desktop/webhook notifications, once per run (best-effort)."""
         self._notified = True
         cfg = ctx.config.notify

@@ -103,7 +103,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     version=get_version(),
-    title="Lightnovel Crawler",
+    title="Sunken Library",
     description="Download novels from online sources and generate e-books",
     lifespan=lifespan,
     exception_handlers=get_exception_handlers(),

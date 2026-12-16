@@ -45,7 +45,7 @@ def _start() -> Optional[subprocess.Popen]:
             [
                 "systemd-inhibit",
                 "--what=idle:sleep",
-                "--who=Lightnovel Crawler",
+                "--who=Sunken Library",
                 "--why=Downloading novels",
                 "--mode=block",
                 "sleep",

@@ -127,7 +127,7 @@ class LibraryMoveService:
         if low and not self._warned_low:
             logger.warning(f"Only {format_size(free)} free on the drive holding {folder}")
             desktop_notify(
-                "Lightnovel Crawler: the drive is nearly full",
+                "Sunken Library: the drive is nearly full",
                 f"Only {format_size(free)} is free where the library is ({folder}). "
                 "Open Tools, Library and drives to move it to a bigger drive.",
             )
@@ -512,7 +512,7 @@ class LibraryMoveService:
         self._resume_downloads()
         logger.info(f"The library is now in {target}")
         desktop_notify(
-            "Lightnovel Crawler: the library has moved",
+            "Sunken Library: the library has moved",
             f"It is now in {target}. The old copy in {current} is being removed.",
         )
         self._remove_old(base, current, target, self._stop, keep=tuple(refresh))

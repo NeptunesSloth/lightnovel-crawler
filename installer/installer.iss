@@ -1,4 +1,4 @@
-; Lightnovel Crawler - Windows Installer
+; Sunken Library - Windows Installer
 ; Compile: ISCC installer.iss /DMyAppVersion=X.Y.Z
 ; Requires: Inno Setup 6 (https://jrsoftware.org/isinfo.php)
 
@@ -6,7 +6,7 @@
   #define MyAppVersion "0.0.0"
 #endif
 
-#define MyAppName      "Lightnovel Crawler"
+#define MyAppName      "Sunken Library"
 #define MyAppPublisher "LNCrawl"
 #define MyAppURL       "https://github.com/lncrawl/lightnovel-crawler"
 #define MyAppExeName   "lncrawl.exe"
@@ -48,6 +48,12 @@ Name: "addtopath";   Description: "Add {#MyAppName} to PATH (for command-line us
 
 [Files]
 Source: "..\dist\lncrawl\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; shortcuts made under the app's earlier name: an upgrade would leave them beside the new ones
+Type: files; Name: "{group}\Lightnovel Crawler.lnk"
+Type: files; Name: "{group}\Uninstall Lightnovel Crawler.lnk"
+Type: files; Name: "{autodesktop}\Lightnovel Crawler.lnk"
 
 [Icons]
 Name: "{group}\{#MyAppName}";                          Filename: "{app}\{#MyAppExeName}"

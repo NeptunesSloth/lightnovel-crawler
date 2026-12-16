@@ -24,7 +24,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LNCrawl · Tools</title>
+<title>Sunken Library · Tools</title>
 <style>
   /* A reading room at night: ink walls, paper text, one lamp. The lamp colour
      is kept for the thing to press next; nothing else on a screen uses it. */
@@ -406,7 +406,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
 <body>
 <div class="shell">
 <nav class="menu" aria-label="Tools">
-  <div class="brand">Lightnovel Crawler</div>
+  <div class="brand">Sunken Library</div>
   <div class="brand-sub">Tools</div>
   <button class="go secondary" data-go="download">Download a site<small>Every novel on it, unattended</small></button>
   <button class="go secondary" data-go="pick">Browse and pick<small>Search a site, choose what to get</small></button>
@@ -4108,7 +4108,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
 async def tools_page(request: Request) -> Response:
     from ..context import ctx
 
-    info = f"Lightnovel Crawler v{ctx.config.app.version} · build {ctx.config.app.build}"
+    info = f"Sunken Library v{ctx.config.app.version} · build {ctx.config.app.build}"
     # Encoded and gzipped once per build info; a revalidating browser gets a 304.
     page = text_blob(
         themed(_TOOLS_HTML).replace("__BUILD_INFO__", info), "text/html; charset=utf-8"

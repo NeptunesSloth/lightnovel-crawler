@@ -349,28 +349,28 @@ def _start_console_ui(host: str, port: int) -> None:
         return
 
     _hold_open(
-        "Lightnovel Crawler",
-        f"Lightnovel Crawler is running in your browser.\n\n{url}\n\nClick OK to stop it.",
+        "Sunken Library",
+        f"Sunken Library is running in your browser.\n\n{url}\n\nClick OK to stop it.",
     )
 
 
 def _report_failure(error: BaseException, log_path: Optional[Path]) -> None:
     where = f"\n\nThe log is at:\n{log_path}" if log_path else ""
-    message = f"Lightnovel Crawler could not start.\n\n{error}{where}"
+    message = f"Sunken Library could not start.\n\n{error}{where}"
     if _has_console():
         print(message, file=sys.stderr)
         return
     with suppress(Exception):
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, message, "Lightnovel Crawler", 0x10)  # type: ignore[attr-defined]
+        ctypes.windll.user32.MessageBoxW(None, message, "Sunken Library", 0x10)  # type: ignore[attr-defined]
 
 
 def _already_running(library: Path) -> None:
     """Another copy has this library: show its window, and say so."""
     url = single_instance.running_address(library)
     message = (
-        "Lightnovel Crawler is already running with this library"
+        "Sunken Library is already running with this library"
         + (f" ({library}).\n\nIts window is being opened." if url else f" ({library}).")
         + "\n\nIf you cannot find it, end every lncrawl in Task Manager and start again."
     )
@@ -385,7 +385,7 @@ def _already_running(library: Path) -> None:
     with suppress(Exception):
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, message, "Lightnovel Crawler", 0x40)  # type: ignore[attr-defined]
+        ctypes.windll.user32.MessageBoxW(None, message, "Sunken Library", 0x40)  # type: ignore[attr-defined]
 
 
 # How long closing may take before the process is ended anyway.

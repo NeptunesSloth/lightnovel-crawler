@@ -30,10 +30,10 @@ _READER_HTML = """<!DOCTYPE html>
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="LNCrawl" />
+<meta name="apple-mobile-web-app-title" content="Sunken Library" />
 <link rel="manifest" href="/reader/manifest.webmanifest" />
 <link rel="apple-touch-icon" href="/reader/icon.svg" />
-<title>LNCrawl · Reader</title>
+<title>Sunken Library · Reader</title>
 <style>
   /* A reading room at night: ink walls, paper text, one lamp. The lamp colour
      marks the thing to press next and where you are; nothing else uses it.
@@ -381,7 +381,7 @@ _READER_HTML = """<!DOCTYPE html>
 </head>
 <body>
 <div class="topbar">
-  <h1>Lightnovel Crawler<small>Reader</small></h1>
+  <h1>Sunken Library<small>Reader</small></h1>
   <a class="back hidden" id="nav-back">&larr; Back</a>
   <div class="spacer"></div>
   <div id="search-wrap" style="flex:1;max-width:380px"><input id="search" type="text" placeholder="Search title, author, description, tags…" /></div>
@@ -4864,8 +4864,8 @@ function trim(c) {
 """
 
 _MANIFEST = """{
-  "name": "LNCrawl Reader",
-  "short_name": "LNCrawl",
+  "name": "Sunken Library",
+  "short_name": "Library",
   "description": "Read your downloaded light-novel and manga library, online or offline.",
   "start_url": "/reader",
   "scope": "/reader",

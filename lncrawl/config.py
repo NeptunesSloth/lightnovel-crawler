@@ -46,7 +46,7 @@ def _data_folder() -> Path:
                 import ctypes
 
                 ctypes.windll.user32.MessageBoxW(  # type: ignore[attr-defined]
-                    None, str(error), "Lightnovel Crawler", 0x10
+                    None, str(error), "Sunken Library", 0x10
                 )
             except Exception:
                 pass
@@ -315,7 +315,7 @@ class _Section(object):
 # ------------------------------------------------------------------ #
 class AppConfig(_Section):
     section = "app"
-    name = "Lightnovel Crawler"
+    name = "Sunken Library"
 
     @cached_property
     def version(self) -> str:
