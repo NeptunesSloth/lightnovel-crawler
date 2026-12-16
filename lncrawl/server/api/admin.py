@@ -473,6 +473,7 @@ def import_videos(
             "titles": len(titles),
             "episodes": sum(len(found.episodes) for found in titles),
             "seasons": len(one.seasons) if one and one.kind == "tv" else 0,
+            "delete_originals": body.delete_originals,
         },
     )
 
@@ -862,6 +863,381 @@ def extras_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
     from ...services import extras
 
     return extras.status()
+
+
+@router.get("/offline", summary="Whether offline mode is on (nothing is fetched from the internet)")
+def offline_status(user: User = Security(ensure_admin)) -> Dict[str, bool]:
+    from ...services import offline
+
+    return {"on": offline.is_on()}
+
+
+@router.put("/offline", summary="Turn offline mode on or off")
+def offline_turn(
+    on: bool = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, bool]:
+    from ...services import offline
+
+    offline.turn(on)
+    return {"on": offline.is_on()}
+
+
+@router.get("/deployment", summary="Is the library ready to be used with no internet?")
+def deployment_check(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    import sqlmodel as sq
+
+    from ...dao import Job, Novel
+    from ...enums import JobStatus
+    from ...services import hls, mirror, offline, unfinished
+    from ...services.binder.calibre import has_local_calibre
+
+    found = unfinished.find()
+    with ctx.db.session() as sess:
+        titles = sess.scalar(sq.select(sq.func.count()).select_from(Novel))
+        waiting = sess.scalar(
+            sq.select(sq.func.count())
+            .select_from(Job)
+            .where(
+                Job.parent_job_id.is_(None),  # type: ignore[union-attr]
+                Job.status.in_([JobStatus.PENDING, JobStatus.RUNNING]),  # type: ignore[attr-defined]
+            )
+        )
+    try:
+        free: Optional[int] = shutil.disk_usage(ctx.config.app.app_dir).free
+    except OSError:
+        free = None
+    copy = mirror.status()
+    return {
+        "offline": offline.is_on(),
+        "calibre": has_local_calibre(),
+        "ffmpeg": bool(hls.ffmpeg()),
+        "titles": titles or 0,
+        "details_only": found["details_only"],
+        "partial": found["partial"],
+        "downloads_waiting": waiting or 0,
+        "free": free,
+        "second_copy": bool(copy.get("folder")),
+        "second_copy_last": copy.get("last"),
+    }
+
+
+@router.get("/swap", summary="How the swap with a USB stick is going")
+def swap_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import swap
+
+    return swap.status()
+
+
+@router.post("/swap", summary="Swap titles and ratings with a USB stick")
+def swap_start(
+    folder: str = Body(),
+    name: str = Body(),
+    adult: bool = Body(default=False),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import swap
+
+    try:
+        return swap.start(folder, name, adult, user.extra or {})
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.delete("/swap", summary="Stop the swap (what was copied stays)")
+def swap_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import swap
+
+    swap.stop()
+    return swap.status()
+
+
+@router.get("/podcasts", summary="How getting podcasts is going")
+def podcasts_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import podcasts
+
+    return podcasts.status()
+
+
+@router.post("/podcasts", summary="Follow a podcast by its feed address")
+def podcasts_follow(
+    url: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, Any]:
+    from ...services import podcasts
+
+    try:
+        return podcasts.follow(url.strip())
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.get("/import-audio", summary="How adding music or audiobooks is going")
+def import_audio_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import own_audio
+
+    return own_audio.status()
+
+
+@router.post("/import-audio", summary="Add music or audiobooks from this computer")
+def import_audio(
+    path: str = Body(),
+    kind: str = Body(default="music"),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import own_audio
+
+    try:
+        return own_audio.start(Path(path.strip()).expanduser(), kind)  # type: ignore[arg-type]
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.get("/games", summary="The games on this computer, each checked for playing offline")
+def games_list(user: User = Security(ensure_admin)) -> List[Dict[str, Any]]:
+    from ...services import own_games
+
+    return own_games.listed()
+
+
+@router.post("/games", summary="Add a game, or each game in a folder of them")
+def games_add(path: str = Body(embed=True), user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import own_games
+
+    try:
+        return own_games.add(Path(path.strip()).expanduser())
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.delete("/games", summary="Take a game off the list (its files stay)")
+def games_remove(
+    folder: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> List[Dict[str, Any]]:
+    from ...services import own_games
+
+    return own_games.remove(folder)
+
+
+@router.post("/games/play", summary="Start a game on this computer")
+def games_play(folder: str = Body(embed=True), user: User = Security(ensure_admin)) -> bool:
+    from ...services import own_games
+
+    try:
+        own_games.play(folder)
+    except (ValueError, OSError) as error:
+        raise ServerError(400, str(error)) from error
+    return True
+
+
+@router.get("/import-comics", summary="How adding comics is going")
+def import_comics_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import own_comics
+
+    return own_comics.status()
+
+
+@router.post("/import-comics", summary="Add CBZ and CBR comics from this computer")
+def import_comics(
+    path: str = Body(embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import own_comics
+
+    try:
+        return own_comics.start(Path(path.strip()).expanduser())
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.get("/watch", summary="The download folders being watched, and what was added lately")
+def watch_list(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import watch_folders
+
+    return watch_folders.status()
+
+
+@router.post("/watch", summary="Watch a download folder: add what lands in it")
+def watch_add(path: str = Body(embed=True), user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import watch_folders
+
+    try:
+        return watch_folders.add(Path(path.strip()).expanduser())
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.delete("/watch", summary="Stop watching a folder (its files stay)")
+def watch_remove(
+    path: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, Any]:
+    from ...services import watch_folders
+
+    return watch_folders.remove(path)
+
+
+@router.get("/iphone", summary="How getting videos ready for the iPhone is going")
+def iphone_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import iphone
+
+    return {**iphone.status(), "has_itunes": iphone.itunes_folder() is not None}
+
+
+@router.delete("/iphone", summary="Stop getting videos ready for the iPhone")
+def iphone_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import iphone
+
+    iphone.stop()
+    return iphone.status()
+
+
+@router.get("/audiobook", summary="How making an audiobook is going")
+def audiobook_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import audiobook
+
+    return audiobook.status()
+
+
+@router.delete("/audiobook", summary="Stop making the audiobook")
+def audiobook_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import audiobook
+
+    audiobook.stop()
+    return audiobook.status()
+
+
+@router.post("/audiobook/folder", summary="Open the folder the audiobooks are saved in")
+def audiobook_folder(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import audiobook
+
+    audiobook.show_folder()
+    return {"folder": str(audiobook.folder())}
+
+
+@router.get("/grab-all", summary="How grabbing everything while there is a connection is going")
+def grab_all_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import grab_all
+
+    return grab_all.status()
+
+
+@router.post("/grab-all", summary="Get everything that needs a connection, in one go")
+def grab_all_start(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import grab_all
+
+    try:
+        return grab_all.start(user)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.post("/deploy-plan", summary="Plan what to fetch to fill a deployment")
+def deploy_plan(
+    months: float = Body(default=6),
+    hours: float = Body(default=2),
+    kinds: List[str] = Body(default=["novel", "manga", "anime", "tv", "movie"]),
+    space_gb: float = Body(default=0),
+    adult: bool = Body(default=False),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    from ...services import deploy_plan
+
+    try:
+        return deploy_plan.plan(months, hours, kinds, space_gb, adult, user.extra or {})
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.get("/take-in", summary="How taking in another library's titles is going")
+def take_in_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import library_merge
+
+    return library_merge.status()
+
+
+@router.post("/take-in", summary="Take in the titles another library has that this one lacks")
+def take_in_start(
+    folder: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, Any]:
+    from ...services import library_merge
+
+    try:
+        return library_merge.start(folder)
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.delete("/take-in", summary="Stop taking in another library")
+def take_in_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import library_merge
+
+    library_merge.stop()
+    return library_merge.status()
+
+
+DEFAULT_PASSWORD = "admin"
+
+
+def _other_devices() -> Dict[str, Any]:
+    from .. import webview
+
+    on = ctx.config.server.other_devices
+    bound = webview.BOUND_HOST
+    return {
+        "on": on,
+        "weak_password": ctx.config.app.admin_password == DEFAULT_PASSWORD,
+        # the desktop app listens as it did when it started
+        "restart_needed": bound is not None and on != (bound != "127.0.0.1"),
+    }
+
+
+@router.get("/other-devices", summary="Whether phones and other computers may open the app")
+def other_devices_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    return _other_devices()
+
+
+@router.put("/other-devices", summary="Let other devices in (needs a real admin password)")
+def other_devices_turn(
+    on: bool = Body(embed=True),
+    password: str = Body(default="", embed=True),
+    user: User = Security(ensure_admin),
+) -> Dict[str, Any]:
+    if on and ctx.config.app.admin_password == DEFAULT_PASSWORD:
+        if len(password) < 8 or password == DEFAULT_PASSWORD:
+            raise ServerError(
+                422, "Choose a password of 8 or more characters before letting other devices in"
+            )
+        ctx.config.app.admin_password = password
+        ctx.users.setup_admin()  # the admin's sign-in follows the new password
+    ctx.config.server.other_devices = on
+    return _other_devices()
+
+
+@router.get("/second-copy", summary="The second copy of the library on another drive")
+def second_copy_status(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import mirror
+
+    return mirror.status()
+
+
+@router.put("/second-copy", summary="Choose the folder for the second copy (empty: keep none)")
+def second_copy_choose(
+    folder: str = Body(embed=True), user: User = Security(ensure_admin)
+) -> Dict[str, Any]:
+    from ...services import mirror
+
+    try:
+        return mirror.choose(folder)
+    except (ValueError, OSError) as error:
+        raise ServerError(400, str(error)) from error
+
+
+@router.post("/second-copy", summary="Bring the second copy up to date now, in the background")
+def second_copy_start(user: User = Security(ensure_admin)) -> Dict[str, Any]:
+    from ...services import mirror
+
+    try:
+        return mirror.start()
+    except ValueError as error:
+        raise ServerError(400, str(error)) from error
 
 
 @router.get("/covers", summary="Novels whose cover the app drew because the real one failed")

@@ -49,6 +49,7 @@ from ..dao import Artifact, Chapter, ChapterImage, Novel, OutputFormat
 from ..exceptions import AbortedException
 from ..utils.file_tools import atomic_write, safe_filename
 from ..utils.url_tools import extract_host
+from . import novel_fix
 from .series_format import RE_VIDEO_FILE, SERIES_FILE, SERIES_FORMAT, VIDEO_DIR
 
 logger = logging.getLogger(__name__)
@@ -1011,6 +1012,7 @@ def _upsert_novel(book: ParsedBook, member: str) -> Tuple[Novel, bool]:
     if book.identifier:
         extra["imported_id"] = book.identifier
     novel.extra = extra
+    novel_fix.keep_fixes(novel)  # a name or kind put right by hand outlasts adding it again
 
     with ctx.db.session() as sess:
         sess.merge(novel)

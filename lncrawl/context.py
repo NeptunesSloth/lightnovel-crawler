@@ -302,6 +302,9 @@ class __AppContext__:
         self.__ready = True
         self.logger.setup(log_level)
         self.config.load(config_file)
+        from .services import offline
+
+        offline.guard()
         self.db.bootstrap(reset_db_on_failure)
         self.users.setup_admin()
         self.secrets.setup_secret()

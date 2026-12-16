@@ -185,6 +185,13 @@ class InternetArchiveCrawler(LegacyCrawler):
         self.novel_title = _text(about.get("title")) or identifier
         logger.info("Title: %s", self.novel_title)
         self.novel_cover = f"{HOME}/services/img/{identifier}"
+        from lncrawl.services import posters
+
+        year = re.match(r"(?:19|20)\d{2}", _text(about.get("year") or about.get("date")))
+        named = f"{self.novel_title} ({year.group()})" if year else self.novel_title
+        poster = posters.poster_url(named, show)
+        if poster:
+            self.novel_cover = poster  # the item's own picture is most often a still
         synopsis = _text(about.get("description"))
         if synopsis:
             self.novel_synopsis = synopsis

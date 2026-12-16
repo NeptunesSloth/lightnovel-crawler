@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -8,7 +9,7 @@ import test_novel_repair
 from lncrawl.core.any_video_crawler import AnyVideoCrawler
 from lncrawl.enums import JobType
 from lncrawl.exceptions import ServerError
-from lncrawl.services import any_video
+from lncrawl.services import any_video, posters
 
 FILM = {
     "title": "A Film",
@@ -43,6 +44,21 @@ class FakeYoutubeDL:
             "entries": [
                 {"_type": "url", "ie_key": "Youtube", "url": "https://www.youtube.com/embed/a"},
                 {"_type": "url", "ie_key": "Vimeo", "url": "https://player.vimeo.com/video/1"},
+            ],
+        },
+        # a channel's uploads tab, newest first
+        "https://www.youtube.com/@maker/videos": {
+            "_type": "playlist",
+            "title": "Maker - Videos",
+            "channel": "Maker",
+            "thumbnails": [
+                {"url": "https://yt.example/small.jpg"},
+                {"url": "https://yt.example/big.jpg"},
+            ],
+            "entries": [
+                {"title": "Newest", "url": "https://www.youtube.com/watch?v=3"},
+                {"title": "Middle", "url": "https://www.youtube.com/watch?v=2"},
+                {"title": "First", "url": "https://www.youtube.com/watch?v=1"},
             ],
         },
         "https://x.example/show": {
@@ -92,6 +108,25 @@ class WhatAPagePlaysTests(unittest.TestCase):
         self.assertEqual(
             [(v["title"], v["url"]) for v in found["videos"]],
             [("The Pilot", "https://x.example/show/1"), ("Episode 2", "https://x.example/show/2")],
+        )
+
+    def test_a_channel_is_its_uploads_oldest_first(self) -> None:
+        for url in ("https://www.youtube.com/@maker", "https://youtube.com/@maker/videos?x=1"):
+            any_video._probed.clear()
+            found = any_video.probe(url)
+            assert found is not None
+            self.assertEqual(
+                (found["title"], found["cover"], found["channel"]),
+                ("Maker", "https://yt.example/big.jpg", True),
+            )
+            self.assertEqual([v["title"] for v in found["videos"]], ["First", "Middle", "Newest"])
+
+    def test_only_a_channels_own_page_is_a_channel(self) -> None:
+        self.assertIsNone(any_video.channel_uploads("https://www.youtube.com/watch?v=1"))
+        self.assertIsNone(any_video.channel_uploads("https://www.youtube.com/@maker/playlists"))
+        self.assertEqual(
+            any_video.channel_uploads("https://m.youtube.com/channel/UC1/streams"),
+            "https://www.youtube.com/channel/UC1/streams",
         )
 
     def test_a_page_that_plays_nothing_is_none_and_is_not_asked_twice(self) -> None:
@@ -144,6 +179,28 @@ class WhatAPagePlaysTests(unittest.TestCase):
 class FromALinkTests(unittest.TestCase):
     """A link no source knows, whose page plays a video, is fetched as a film or a show."""
 
+    def setUp(self) -> None:
+        looked = patch.object(posters, "poster_url", return_value=None)
+        self.poster_url = looked.start()
+        self.addCleanup(looked.stop)
+
+    def test_an_adult_video_is_tagged_adult_and_looked_up_nowhere(self) -> None:
+        crawler = AnyVideoCrawler(origin="https://x.example")
+        crawler.novel_url = "https://x.example/film"
+        with patch.object(any_video, "probe", return_value={**FILM, "adult": True}):
+            crawler.read_novel_info()
+        self.assertEqual(crawler.novel_tags, ["Movie", "Adult"])
+        self.poster_url.assert_not_called()
+
+    def test_a_films_poster_replaces_the_sites_thumbnail(self) -> None:
+        self.poster_url.return_value = "https://images.example/poster"
+        crawler = AnyVideoCrawler(origin="https://x.example")
+        crawler.novel_url = "https://x.example/film"
+        with patch.object(any_video, "probe", return_value=FILM):
+            crawler.read_novel_info()
+        self.poster_url.assert_called_once_with("A Film", False)
+        self.assertEqual(crawler.novel_cover, "https://images.example/poster")
+
     def test_the_crawler_lists_a_film_as_one_episode_tagged_movie(self) -> None:
         crawler = AnyVideoCrawler(origin="https://x.example")
         crawler.novel_url = "https://x.example/film"
@@ -164,6 +221,45 @@ class FromALinkTests(unittest.TestCase):
             crawler.read_novel_info()
         self.assertEqual(crawler.novel_tags, ["TV Show"])
         self.assertEqual([c.title for c in crawler.chapters], ["The Pilot", "Episode 2"])
+
+    def test_a_channel_is_a_followed_show_even_with_one_upload(self) -> None:
+        crawler = AnyVideoCrawler(origin="https://www.youtube.com")
+        crawler.novel_url = "https://www.youtube.com/@maker"
+        channel = {**SHOW, "videos": SHOW["videos"][:1], "channel": True}
+        with patch.object(any_video, "probe", return_value=channel):
+            crawler.read_novel_info()
+        self.assertEqual(crawler.novel_tags, ["TV Show", "Channel"])
+        self.assertEqual([c.title for c in crawler.chapters], ["The Pilot"])
+        self.poster_url.assert_not_called()
+
+    def test_a_channels_uploads_keep_their_numbers_when_one_is_taken_down(self) -> None:
+        crawler = AnyVideoCrawler(origin="https://www.youtube.com")
+        crawler.novel_url = "https://www.youtube.com/@maker"
+        kept = {"https://y/1": 1, "https://y/2": 2, "https://y/3": 3}
+        channel = {
+            **SHOW,
+            "channel": True,
+            "videos": [  # 2 was taken down; 4 is new; 3 is listed twice
+                {"title": "One", "url": "https://y/1"},
+                {"title": "Three", "url": "https://y/3"},
+                {"title": "Three", "url": "https://y/3"},
+                {"title": "Four", "url": "https://y/4"},
+            ],
+        }
+        library = SimpleNamespace(
+            novels=SimpleNamespace(find_by_url=lambda url: SimpleNamespace(id="n")),
+            chapters=SimpleNamespace(
+                list=lambda novel_id: [SimpleNamespace(url=u, serial=n) for u, n in kept.items()]
+            ),
+        )
+        with (
+            patch.object(any_video, "probe", return_value=channel),
+            patch("lncrawl.context.ctx", library),
+        ):
+            crawler.read_novel_info()
+        self.assertEqual(
+            [(c.id, c.title) for c in crawler.chapters], [(1, "One"), (3, "Three"), (4, "Four")]
+        )
 
     def test_a_pasted_link_with_no_source_is_downloaded_when_its_page_plays_a_video(self) -> None:
         fixture = test_novel_repair.NovelRepairTests()

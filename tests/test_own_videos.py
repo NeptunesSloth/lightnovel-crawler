@@ -172,6 +172,41 @@ class WhatIsAtAPathTests(unittest.TestCase):
         found = own_videos.plans(self.root / "Movies" / "Star wars")
         self.assertEqual(sorted(t.title for t in found), expected[1:])
 
+    def test_a_show_in_named_season_folders_or_numbered_between_dashes(self) -> None:
+        files(
+            self.root / "Ben 10 Original Series",
+            "Ben 10 Season 1/Ben 10 - 01 - And Then There Were 10.mkv",
+            "Ben 10 Season 1/Ben 10 - 02 - Washington B.C..mkv",
+            "Ben 10 Season 2/Ben 10 - 01 - Lucky Girl.mkv",
+        )
+        files(
+            self.root / "Coded",
+            "Ben 10 - 101 - And Then There Were 10.mkv",
+            "Ben 10 - 201 - Lucky Girl.mkv",
+        )
+        files(
+            self.root / "Ben 10 Classic",
+            "Ben.10.2005.S01.1080p.WEB-DL/Ben.10.2005.S01E01.1080p.mkv",
+            "Ben.10.2005.S02.1080p.WEB-DL/Ben.10.2005.S02E01.1080p.mkv",
+        )
+        (show,) = own_videos.plans(self.root / "Ben 10 Original Series")
+        self.assertEqual(
+            (show.kind, show.title, [(e.season, e.number, e.title) for e in show.episodes]),
+            (
+                "tv",
+                "Ben 10 Original Series",
+                [
+                    (1, 1, "Season 1 Episode 1: And Then There Were 10"),
+                    (1, 2, "Season 1 Episode 2: Washington B C"),
+                    (2, 1, "Season 2 Episode 1: Lucky Girl"),
+                ],
+            ),
+        )
+        (coded,) = own_videos.plans(self.root / "Coded")  # "101": season 1, episode 1
+        self.assertEqual([(e.season, e.number) for e in coded.episodes], [(1, 1), (2, 1)])
+        (pack,) = own_videos.plans(self.root / "Ben 10 Classic")  # season packs, not the show
+        self.assertEqual((pack.title, pack.seasons), ("Ben 10 Classic", [1, 2]))
+
     def test_what_cannot_be_added_says_why(self) -> None:
         files(self.root, "notes.txt")
         with self.assertRaisesRegex(ValueError, "not a video"):
@@ -194,10 +229,64 @@ class IntoTheLibraryTests(unittest.TestCase):
             fixture.stack.enter_context(patch.object(module, "ctx", self.ctx))
         self.root = Path(self.ctx.config.app.app_dir)
         self.mine = self.root / "my videos"
+        self.poster = fixture.stack.enter_context(
+            patch.object(own_videos.posters, "fetch", return_value=None)
+        )
+        self.names = fixture.stack.enter_context(
+            patch.object(own_videos.episode_names, "add", return_value={})
+        )
 
     def novel(self, title: str) -> Novel:
         with self.ctx.db.session() as sess:
             return sess.exec(sq.select(Novel).where(Novel.title == title)).one()
+
+    def test_a_film_with_no_poster_beside_it_gets_the_catalogues(self) -> None:
+        files(self.mine, "Night (1999).mp4")
+        self.poster.return_value = b"poster"
+        own_videos.add(self.mine / "Night (1999).mp4")
+        self.poster.assert_called_once()
+        self.assertEqual(self.poster.call_args.args[:2], ("Night (1999)", False))
+        cover = self.ctx.files.resolve(self.novel("Night (1999)").cover_file)
+        self.assertEqual(cover.read_bytes(), b"poster")
+
+    def test_originals_are_deleted_once_the_library_has_them(self) -> None:
+        files(self.mine, "Show/S01E01.mp4", "Show/S01E02.mkv", "Show/S01E03.mp4")
+        (self.mine / "Show" / "S01E01.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+
+        def into_mp4(source: Path, target: Path, signal) -> None:
+            target.write_bytes(b"converted")
+
+        def place(source: Path, target: Path, signal, moved) -> None:
+            if source.name == "S01E03.mp4":
+                raise OSError("the drive went away")
+            return placed(source, target, signal, moved)
+
+        placed = own_videos._place
+        with (
+            patch.object(own_videos, "_into_mp4", into_mp4),
+            patch.object(own_videos, "_place", place),
+        ):
+            stats = own_videos.add(self.mine / "Show", delete_originals=True)
+        self.assertEqual(stats.failed, 1)
+        left = sorted(f.name for f in (self.mine / "Show").iterdir())
+        # the one that failed stays, and so do the subtitles
+        self.assertEqual(left, ["S01E01.srt", "S01E03.mp4"])
+        folder = self.root / "novels" / self.novel("Show").id / "videos"
+        self.assertEqual((folder / "000001.mp4").read_bytes(), MP4 + b"Show/S01E01.mp4")
+        self.assertEqual((folder / "000002.mp4").read_bytes(), b"converted")
+
+    def test_originals_stay_unless_asked(self) -> None:
+        files(self.mine, "Night.mp4")
+        own_videos.add(self.mine / "Night.mp4")
+        self.assertTrue((self.mine / "Night.mp4").is_file())
+
+    def test_a_poster_beside_the_film_wins(self) -> None:
+        files(self.mine, "Night/Night.mp4")
+        (self.mine / "Night" / "poster.jpg").write_bytes(b"mine")
+        own_videos.add(self.mine / "Night")
+        self.poster.assert_not_called()
+        cover = self.ctx.files.resolve(self.novel("Night").cover_file)
+        self.assertEqual(cover.read_bytes(), b"mine")
 
     def test_a_film_is_one_video_to_watch_tagged_as_a_movie(self) -> None:
         files(self.mine, "Night.mp4")
@@ -236,6 +325,8 @@ class IntoTheLibraryTests(unittest.TestCase):
                 sq.select(Volume).where(Volume.novel_id == novel.id).order_by(Volume.serial)
             ).all()
         self.assertEqual([s.title for s in seasons], ["Season 1", "Season 2"])
+        self.names.assert_called_once()  # its episode names are looked up once it is in
+        self.assertEqual(self.names.call_args.args[0], novel.id)
 
         files(self.mine / "Show", "Season 2/S02E02.mp4")
         again = own_videos.add(self.mine / "Show")

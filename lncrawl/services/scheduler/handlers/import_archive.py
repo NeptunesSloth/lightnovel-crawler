@@ -91,6 +91,7 @@ class ImportArchiveHandler(BaseHandler):
                         title=videos.get("title") or None,
                         kind=videos.get("kind") or None,
                         signal=self.signal,
+                        delete_originals=bool(videos.get("delete_originals")),
                         on_progress=on_progress,
                     )
                 except ValueError as error:

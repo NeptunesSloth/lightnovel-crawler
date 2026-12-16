@@ -7,9 +7,9 @@ from fastapi.responses import Response
 
 from ...context import ctx
 from ...dao import NotificationItem, User
-from ...exceptions import ServerErrors
+from ...exceptions import ServerError, ServerErrors
 from ...server.models import PutNotificationRequest, UpdateRequest
-from ...services import reader_state
+from ...services import nsfw_pin, reader_state
 from ..security import ensure_user
 
 # The root router
@@ -107,3 +107,54 @@ def put_reader_state(
         sess.add(current)
         sess.commit()
         return merged
+
+
+def _pin_of(user_id: str) -> Any:
+    with ctx.db.session() as sess:
+        current = sess.get(User, user_id)
+        return (current.extra or {}).get("nsfw_pin") if current else None
+
+
+def _checked(user: User, pin: str) -> None:
+    if not nsfw_pin.check(user.id, _pin_of(user.id), pin):
+        wait = nsfw_pin.locked_for(user.id)
+        why = f"Too many wrong tries: wait {wait} seconds" if wait else "Wrong PIN"
+        raise ServerError(403, why)
+
+
+@router.get("/nsfw-pin", summary="Whether adult titles are kept behind a PIN")
+def get_nsfw_pin(user: User = Security(ensure_user)) -> Dict[str, Any]:
+    return {"set": bool(_pin_of(user.id)), "locked_for": nsfw_pin.locked_for(user.id)}
+
+
+@router.post("/nsfw-pin/check", summary="Check the PIN that shows adult titles")
+def check_nsfw_pin(
+    user: User = Security(ensure_user), pin: str = Body(embed=True, max_length=32)
+) -> bool:
+    _checked(user, pin)
+    return True
+
+
+@router.put("/nsfw-pin", summary="Set, change or (with an empty PIN) remove the adult-titles PIN")
+def put_nsfw_pin(
+    user: User = Security(ensure_user),
+    pin: str = Body(embed=True, max_length=32),
+    old_pin: str = Body(default="", embed=True, max_length=32),
+) -> Dict[str, Any]:
+    if _pin_of(user.id):
+        _checked(user, old_pin)
+    if pin and (len(pin) < 4 or not pin.isdigit()):
+        raise ServerError(422, "A PIN is 4 or more digits")
+    with ctx.db.session() as sess:
+        current = sess.get(User, user.id)
+        if not current:
+            raise ServerErrors.unauthorized
+        extra = dict(current.extra or {})
+        if pin:
+            extra["nsfw_pin"] = nsfw_pin.hashed(pin)
+        else:
+            extra.pop("nsfw_pin", None)
+        current.extra = extra
+        sess.add(current)
+        sess.commit()
+    return {"set": bool(pin)}

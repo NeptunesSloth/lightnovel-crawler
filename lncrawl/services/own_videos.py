@@ -21,9 +21,13 @@ import subprocess
 from threading import Event
 from typing import Callable, Dict, List, Literal, Optional, Tuple
 
+import sqlmodel as sq
+
 from ..context import ctx
+from ..dao import Chapter
 from ..exceptions import AbortedException
 from ..utils.file_tools import atomic_write, safe_filename
+from . import episode_names, novel_fix, posters
 from .crawler import video_file
 from .importer import (
     ImportStats,
@@ -99,6 +103,12 @@ LANGUAGE_NAMES = {
 Kind = Literal["movie", "tv"]
 
 _RE_SEASON_FOLDER = re.compile(r"(?:season|series|staffel|saison|s)[ ._-]*0*(\d{1,3})\b", re.I)
+# a season named anywhere in a folder's name: "Ben 10 Season 1", "Show.2005.S01.1080p"
+_RE_SEASON_IN = re.compile(
+    r"\b(?:season|series|staffel|saison)[ ._-]*0*(\d{1,3})\b|\bS0*(\d{1,2})(?![\dE])\b", re.I
+)
+# an episode numbered between dashes: "Ben 10 - 01 - Title", "Ben 10 - 101 - Title"
+_RE_DASHED = re.compile(r"\s-\s*(\d{1,3})(?:\s*-\s|$)")
 _RE_SXXEYY = re.compile(r"\bS(\d{1,2})[ ._-]*E(\d{1,3})\b", re.I)
 _RE_NXNN = re.compile(r"\b(\d{1,2})x(\d{2,3})\b")
 _RE_EPISODE = re.compile(r"\b(?:episode|ep|e)[ ._-]*(\d{1,3})\b", re.I)
@@ -243,8 +253,13 @@ def _cover_of(folder: Path) -> Optional[Path]:
     return None
 
 
-def _placed(file: Path, root: Path) -> Tuple[Optional[int], Optional[int], str]:
-    """What a file's name and folder say of it: (season, episode, what is left of its name)."""
+def _placed(
+    file: Path, root: Path, encoded: bool = True
+) -> Tuple[Optional[int], Optional[int], str]:
+    """What a file's name and folder say of it: (season, episode, what is left of its name).
+
+    ``encoded``: a dashed "101" is season 1 episode 1, not episode 101.
+    """
     stem = file.stem
     season: Optional[int] = None
     number: Optional[int] = None
@@ -254,26 +269,40 @@ def _placed(file: Path, root: Path) -> Tuple[Optional[int], Optional[int], str]:
         season, number = int(match.group(1)), int(match.group(2))
         rest = stem[match.end() :]
     else:
-        match = _RE_EPISODE.search(stem)
+        match = _RE_EPISODE.search(stem) or _RE_DASHED.search(stem)
         if match:
             number = int(match.group(1))
             rest = stem[match.end() :]
+            if encoded and match.re is _RE_DASHED and number >= 100:
+                season, number = divmod(number, 100)  # "101": season 1, episode 1
     if season is None and file.parent != root:
-        folder = _RE_SEASON_FOLDER.search(file.parent.name)
-        if folder:
-            season = int(folder.group(1))
+        folder = _season_of(file.parent.name)
+        if folder is not None:
+            season = folder
         elif file.parent.name.lower() in ("specials", "extras"):
             season = 0
     # what follows "S01E02": an episode's own name, or only release tags ("1080p.x264")
     return season, number, clean_title(rest, keep=False).strip(" -:")
 
 
+def _season_of(name: str) -> Optional[int]:
+    """The season a folder's name gives: "Season 2", "Ben 10 Season 2", "Show.S02.1080p"."""
+    match = _RE_SEASON_IN.search(name)
+    if match:
+        return int(match.group(1) or match.group(2))
+    match = _RE_SEASON_FOLDER.fullmatch(name.strip())
+    return int(match.group(1)) if match else None
+
+
 def _is_episode(file: Path, root: Path) -> bool:
     """Whether a video's name or folder says it is an episode of a show."""
-    if _RE_SXXEYY.search(file.stem) or _RE_NXNN.search(file.stem) or _RE_EPISODE.search(file.stem):
+    stem = file.stem
+    if _RE_SXXEYY.search(stem) or _RE_NXNN.search(stem) or _RE_EPISODE.search(stem):
+        return True
+    if _RE_DASHED.search(stem) and not _RE_YEAR.search(stem):
         return True
     return any(
-        _RE_SEASON_FOLDER.fullmatch(folder.name.strip()) or folder.name.lower() == "specials"
+        _season_of(folder.name) is not None or folder.name.lower() == "specials"
         for folder in file.parents
         if folder != root and root in folder.parents
     )
@@ -294,7 +323,7 @@ def _show_folder(file: Path, root: Path) -> Path:
         folder != root
         and root in folder.parents
         and (
-            _RE_SEASON_FOLDER.fullmatch(folder.name.strip())
+            _season_of(folder.name) is not None
             or folder.name.lower() in ("specials", *SUBTITLE_FOLDERS)
             or PLAIN_FOLDERS.match(folder.name.strip())
         )
@@ -370,8 +399,13 @@ def plans(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) 
     for file in episodes:
         shows.setdefault(path if kind == "tv" else _show_folder(file, path), []).append(file)
     for folder, videos in shows.items():
-        named = _named_in_files(videos) if folder == path else None
-        found.append(_show(folder, videos, named or clean_title(folder.name)))
+        named = clean_title(folder.name)
+        in_files = _named_in_files(videos) if folder == path else None
+        # the files' name only where the folder's says nothing of the show ("Anime")
+        words = set(re.findall(r"\w+", named.casefold()))
+        if in_files and not words & set(re.findall(r"\w+", in_files.casefold())):
+            named = in_files
+        found.append(_show(folder, videos, named))
 
     groups: Dict[Path, List[Path]] = {}
     for file in films:
@@ -421,14 +455,31 @@ def plan(path: Path, title: Optional[str] = None, kind: Optional[Kind] = None) -
     return found[0]
 
 
+def _season_encoded(files: List[Path]) -> bool:
+    """Whether "Show - 101" numbers here mean season 1 episode 1: only if none says otherwise.
+
+    "Naruto - 099" then "- 100", "- 101" is one long run; an "- 100" is no season's episode.
+    """
+    dashed: List[int] = []
+    for file in files:
+        stem = file.stem
+        if _RE_SXXEYY.search(stem) or _RE_NXNN.search(stem) or _RE_EPISODE.search(stem):
+            continue
+        match = _RE_DASHED.search(stem)
+        if match:
+            dashed.append(int(match.group(1)))
+    return all(number >= 100 and number % 100 for number in dashed)
+
+
 def _show(root: Path, files: List[Path], named: str) -> OwnTitle:
     episodes: List[OwnEpisode] = []
     counted: Dict[int, int] = {}
     in_folder: Dict[Path, int] = {}
     for file in files:
         in_folder[file.parent] = in_folder.get(file.parent, 0) + 1
+    encoded = _season_encoded(files)
     for file in files:
-        season, number, rest = _placed(file, root)
+        season, number, rest = _placed(file, root, encoded)
         season = 1 if season is None else season
         counted[season] = counted.get(season, 0) + 1
         number = number if number is not None else counted[season]
@@ -583,8 +634,12 @@ def add(
     kind: Optional[Kind] = None,
     signal: Optional[Event] = None,
     on_progress: Optional[ProgressFn] = None,
+    delete_originals: bool = False,
 ) -> ImportStats:
-    """Add the film, show or films at ``path`` to the library; added again, brought up to date."""
+    """Add the film, show or films at ``path`` to the library; added again, brought up to date.
+
+    With ``delete_originals``, each video file is deleted once the library has its copy.
+    """
     signal = signal or Event()
     titles = plans(path, title, kind)
     stats = ImportStats()
@@ -601,12 +656,62 @@ def add(
     for found in titles:
         if signal.is_set():
             raise AbortedException()
-        _add_title(found, signal, stats, report)
+        _add_title(found, signal, stats, report, delete_originals)
     return stats
 
 
+def _drop_original(source: Path, target: Path) -> None:
+    """Delete ``source`` now that the library has ``target`` from it: never if that looks wrong."""
+    try:
+        kept = target.stat().st_size
+        # as it is (linked or copied): the same size; put into an MP4: something there
+        whole = kept == source.stat().st_size if source.suffix.lower() in PLAYS_AS_IS else kept > 0
+        if whole:
+            source.unlink()
+            logger.info(f"Deleted {source}: the library has it")
+        else:
+            logger.warning(f"Kept {source}: the library's copy of it does not look whole")
+    except OSError as error:
+        logger.warning(f"Could not delete {source}: {error}")
+
+
+def _serials(
+    novel_id: str, episodes: List[OwnEpisode], created: bool
+) -> Dict[int, Tuple[int, str]]:
+    """Each episode's serial and title: one added before keeps its own, a new one goes after.
+
+    Matched by name, not by place: with the originals deleted, a folder added again may hold
+    only the new episodes, and the first of them must not take episode 1's place.
+    """
+    known: Dict[str, List[Tuple[int, str]]] = {}
+    if not created:
+        with ctx.db.session() as sess:
+            rows = sess.exec(
+                sq.select(Chapter.serial, Chapter.title)
+                .where(Chapter.novel_id == novel_id)
+                .order_by(Chapter.serial)  # type: ignore[arg-type]
+            ).all()
+        for serial, title in rows:
+            # "Season 1 Episode 3: Its name" was "Season 1 Episode 3" when added
+            known.setdefault((title or "").split(": ")[0], []).append((serial, title))
+    after = max((s for kept in known.values() for s, _ in kept), default=0)
+    out: Dict[int, Tuple[int, str]] = {}
+    for episode in episodes:
+        kept = known.get(episode.title)
+        if kept:
+            out[id(episode)] = kept.pop(0)  # its name from TVmaze stays
+        else:
+            after += 1
+            out[id(episode)] = (after, episode.title)
+    return out
+
+
 def _add_title(
-    found: OwnTitle, signal: Event, stats: ImportStats, report: Callable[[str], None]
+    found: OwnTitle,
+    signal: Event,
+    stats: ImportStats,
+    report: Callable[[str], None],
+    delete_originals: bool = False,
 ) -> None:
     """Add one film or show to the library, counting it in ``stats``."""
     slug = safe_filename(found.title).strip().replace(" ", "-").lower() or "video"
@@ -620,15 +725,23 @@ def _add_title(
             (season, "Specials" if season == 0 else f"Season {season}") for season in found.seasons
         ]
     novel, created = _upsert_novel(book, found.title)
-    if found.cover is not None:
+    if not novel_fix.has_own_cover(novel):  # one picked by hand is never replaced
         try:
-            ctx.files.save(novel.cover_file, found.cover.read_bytes())
+            cover = found.cover.read_bytes() if found.cover is not None else None
+            # no poster beside it: the catalogue's, unless it has one already (a still is replaced)
+            wanted = posters.wants_poster(book.tags, ctx.files.resolve(novel.cover_file))
+            if cover is None and wanted is not None:
+                cover = posters.fetch(found.title, wanted, signal)
+            if cover is not None:
+                ctx.files.save(novel.cover_file, cover)
         except Exception as error:
             logger.warning(f"Could not store the cover for {novel.title}: {error}")
     ctx.tags.insert(book.tags)
 
     listed: List[ParsedChapter] = []
-    for serial, episode in enumerate(found.episodes, start=1):
+    serials = _serials(novel.id, found.episodes, created)
+    for episode in found.episodes:
+        serial, title = serials[id(episode)]
         if signal.is_set():
             raise AbortedException()
         report(episode.file.name)
@@ -640,7 +753,7 @@ def _add_title(
 
         before = stats.size_read
         target = ctx.files.resolve(video_file(novel.id, serial))
-        chapter = ParsedChapter(serial=serial, title=episode.title, body="")
+        chapter = ParsedChapter(serial=serial, title=title, body="")
         if found.kind == "tv":
             chapter.volume = episode.season
         listed.append(chapter)
@@ -655,6 +768,8 @@ def _add_title(
             stats.read += 1
             continue
         stats.size_read = before + size
+        if delete_originals:
+            _drop_original(episode.file, target)
         tracks = ""
         for language, file in episode.subtitles:
             try:
@@ -692,6 +807,11 @@ def _add_title(
         if chapter.body and row is not None and row.is_done:
             ctx.files.save_text(row.content_file, chapter.body)
     stats.chapters += _write_chapters(novel, book, rows, signal)
+    if found.kind == "tv":
+        try:  # names for "Episode 3" and the season posters, when TVmaze knows the show
+            episode_names.add(novel.id, signal)
+        except Exception as error:
+            logger.info(f"No episode names for {novel.title}: {str(error)[:200]}")
     stats.attached += 1
     if created:
         stats.novels += 1

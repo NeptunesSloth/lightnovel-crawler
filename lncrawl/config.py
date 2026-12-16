@@ -948,6 +948,20 @@ class ServerConfig(_Section):
         self._set("base_url", v)
 
     @property
+    def other_devices(self) -> bool:
+        """Let Other Devices In.
+
+        When true, the desktop app can be opened from phones and other computers on the same
+        network. Off by default: only this computer can reach the library. Takes effect the
+        next time the app starts. Default `false`.
+        """
+        return self._get("other_devices", False)
+
+    @other_devices.setter
+    def other_devices(self, v: bool) -> None:
+        self._set("other_devices", v)
+
+    @property
     def token_secret(self) -> Annotated[str, Sensitive]:
         """JWT Token Secret.
 
