@@ -172,6 +172,18 @@ class BlobCacheTest(unittest.TestCase):
             self.assertNotEqual(first.etag, second.etag)
             self.assertIsNone(cache.get(Path(tmp) / "missing.js", "application/javascript"))
 
+    def test_a_file_is_edited_as_it_is_read(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.js"
+            path.write_text("old name")
+            cache = FileBlobCache(
+                edit=lambda file, body: body.replace(b"old", file.suffix.encode())
+            )
+            blob = cache.get(path, "application/javascript")
+            assert blob is not None
+            self.assertEqual(blob.body, b".js name")
+            self.assertEqual(path.read_text(), "old name")  # the file itself is left alone
+
     def test_weak_and_listed_etags_match(self) -> None:
         class _Req:
             def __init__(self, value: str) -> None:

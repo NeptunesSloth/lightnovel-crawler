@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 import mimetypes
 from pathlib import Path
+import re
 from typing import Dict, Optional, Tuple
 
 from fastapi import FastAPI, Request
@@ -183,7 +184,20 @@ def health() -> Dict[str, object]:
 # good; the entry points that must pick up a new build stay uncached.
 _NO_CACHE = "no-cache, no-store, must-revalidate"
 _IMMUTABLE = "public, max-age=31536000, immutable"
-_web_cache = FileBlobCache()
+# The web build comes ready-made from the project this one was forked from, under
+# its name, and each sync would undo a rename made in the files: so it is renamed
+# as it is read. Not the terms and privacy pages (they are that project's own) nor
+# its "Support …" button (the money goes to its authors).
+_RE_OLD_NAME = re.compile(rb"(?<!Support )Lightnovel Crawler")
+
+
+def _renamed(path: Path, body: bytes) -> bytes:
+    if path.suffix in (".js", ".webmanifest") or path.name == "index.html":
+        return _RE_OLD_NAME.sub(b"Sunken Library", body)
+    return body
+
+
+_web_cache = FileBlobCache(edit=_renamed)
 _web_root = web_dir.resolve()
 
 
