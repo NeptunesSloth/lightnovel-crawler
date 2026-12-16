@@ -1118,6 +1118,11 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <p class="hint">In an e-reader app (KOReader, Moon+ Reader, KyBook), add this as an OPDS
         catalog to download books into the app: <span id="phone-opds" style="word-break:break-all"></span></p>
     </div>
+    <p class="hint" style="margin-top:14px">KOReader can keep your place in each book here, so a book
+      read on an e-reader is continued in the Reader. Make a sync key, then in KOReader open
+      Progress sync, set the custom sync server and log in with what is shown.</p>
+    <button id="kosync-btn" class="secondary" style="margin-top:0">Make a KOReader sync key</button>
+    <p class="muted" id="kosync-text" aria-live="polite" style="word-break:break-all"></p>
     </details>
   </section>
 
@@ -4009,6 +4014,25 @@ _TOOLS_HTML = """<!DOCTYPE html>
       log("Backup ready: " + r.file + " (" + fmtSize(r.size) + ")" +
         (r.saved_to ? " — saved to your Desktop." : " — in the exports folder."), "log-ok");
     }).catch(function (e) { log("Backup failed: " + e.message, "log-err"); })
+      .finally(function () { busy(btn, false); });
+  });
+  document.getElementById("kosync-btn").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var btn = this;
+    busy(btn, true);
+    var server = "";
+    // the address other devices reach this computer at, not the one this window uses
+    api("/settings/lan", { method: "GET" }).then(function (lan) {
+      server = lan.url.replace("/reader", "/kosync");
+      return fetch("/kosync/key", { method: "POST", headers: { "Authorization": "Bearer " + token() } });
+    }).then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
+      .then(function (r) {
+        // a key made before stops working: it is shown once, only its fingerprint is kept
+        document.getElementById("kosync-text").textContent =
+          "Server: " + server + "   Username: " + r.username + "   Password: " + r.key +
+          "   (shown this once; making another replaces it)";
+      })
+      .catch(function (e) { log("Couldn't make the sync key: " + e.message, "log-err"); })
       .finally(function () { busy(btn, false); });
   });
   document.getElementById("phone-btn").addEventListener("click", function () {

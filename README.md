@@ -150,7 +150,9 @@ The web UI lets you browse, download, and read novels without touching the comma
 
 **Open in browser:** Visit **http://localhost:8181**.
 
-**First-time login:** `admin` / `admin`. Change your password in **Settings → Account**.
+**First-time login:** `admin` / `admin`, on the computer the app runs on. Opened from anywhere else (a phone, another computer, a Docker container's host) the app first asks you to choose your own password; `admin` / `admin` does not sign in there. Change it later in **Settings → Account**.
+
+**E-reader apps:** KOReader, Moon+ Reader, KyBook and the like can add the library as an OPDS catalog at `http://<this computer>:8181/opds`, with the same email and password. KOReader can also keep your reading position here: make a sync key in **Tools → Read on your phone**, and set the custom sync server it shows.
 
 **Downloading a novel:**
 

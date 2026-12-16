@@ -36,7 +36,7 @@ from ..models.library import (
     LibraryZipRequest,
     NewFolderRequest,
 )
-from ..security import ensure_admin
+from ..security import DEFAULT_PASSWORD, ensure_admin
 
 # The root router
 router = APIRouter()
@@ -1171,9 +1171,6 @@ def take_in_stop(user: User = Security(ensure_admin)) -> Dict[str, Any]:
 
     library_merge.stop()
     return library_merge.status()
-
-
-DEFAULT_PASSWORD = "admin"
 
 
 def _other_devices() -> Dict[str, Any]:

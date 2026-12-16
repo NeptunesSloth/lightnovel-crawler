@@ -10,6 +10,7 @@ from starlette.staticfiles import StaticFiles
 from ...context import ctx
 from ...dao import ActivityType
 from ...exceptions import ServerErrors
+from ..security import refuse_default_admin
 
 _WHITELIST = frozenset(["novels", "images", "sources"])
 
@@ -38,7 +39,8 @@ class StaticFilesGuard:
         # Propagate decoded path so StaticFiles finds the file (handles Unicode filenames)
         scope["path"] = path
 
-        token = Request(scope, receive).query_params.get("token")
+        request = Request(scope, receive)
+        token = request.query_params.get("token")
         if not token:
             await ServerErrors.forbidden.to_response()(scope, receive, send)
             return
@@ -46,6 +48,7 @@ class StaticFilesGuard:
         loop = asyncio.get_event_loop()
         try:
             user = await loop.run_in_executor(None, lambda: ctx.users.verify_token(token, []))
+            refuse_default_admin(user, request)
         except Exception:
             # a token that is wrong or has run out is a refusal, not a server
             # error: a player showing an episode got a 500 for it

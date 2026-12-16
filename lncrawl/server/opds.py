@@ -20,7 +20,9 @@ import sqlmodel as sq
 from ..context import ctx
 from ..dao import ActivityType, Artifact, Novel, User
 from ..exceptions import ServerErrors
+from . import kosync
 from .models import LoginRequest
+from .security import refuse_default_admin
 
 router = APIRouter(prefix="/opds", include_in_schema=False)
 
@@ -43,8 +45,10 @@ MIME: Dict[str, str] = {
 _basic = HTTPBasic(realm="Library")
 
 
-def _user(basic: HTTPBasicCredentials = Security(_basic)) -> User:
-    return ctx.users.verify(LoginRequest(email=basic.username, password=basic.password))
+def _user(request: Request, basic: HTTPBasicCredentials = Security(_basic)) -> User:
+    user = ctx.users.verify(LoginRequest(email=basic.username, password=basic.password))
+    refuse_default_admin(user, request)
+    return user
 
 
 def _when(timestamp: int) -> str:
@@ -171,6 +175,7 @@ def download(artifact_id: str, user: User = Security(_user)) -> FileResponse:
     if not book or not book.is_available:
         raise ServerErrors.not_found
     ctx.activity.record(user.id, ActivityType.ARTIFACT, book.output_file)
+    kosync.remember(user.id, book)  # so the place KOReader sends back finds its chapter
     return FileResponse(
         ctx.files.resolve(book.output_file),
         media_type=MIME.get(str(book.format), "application/octet-stream"),
