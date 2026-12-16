@@ -24,7 +24,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LNCrawl · Tools</title>
+<title>Sunken Library · Tools</title>
 <style>
   /* A reading room at night: ink walls, paper text, one lamp. The lamp colour
      is kept for the thing to press next; nothing else on a screen uses it. */
@@ -406,7 +406,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
 <body>
 <div class="shell">
 <nav class="menu" aria-label="Tools">
-  <div class="brand">Lightnovel Crawler</div>
+  <div class="brand">Sunken Library</div>
   <div class="brand-sub">Tools</div>
   <button class="go secondary" data-go="download">Download a site<small>Every novel on it, unattended</small></button>
   <button class="go secondary" data-go="pick">Browse and pick<small>Search a site, choose what to get</small></button>
@@ -1115,7 +1115,14 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <p class="muted" id="phone-url" style="word-break:break-all"></p>
       <p class="hint">Scan with your phone's camera, then sign in with the same email and
         password. If it doesn't load, allow the app through Windows Firewall.</p>
+      <p class="hint">In an e-reader app (KOReader, Moon+ Reader, KyBook), add this as an OPDS
+        catalog to download books into the app: <span id="phone-opds" style="word-break:break-all"></span></p>
     </div>
+    <p class="hint" style="margin-top:14px">KOReader can keep your place in each book here, so a book
+      read on an e-reader is continued in the Reader. Make a sync key, then in KOReader open
+      Progress sync, set the custom sync server and log in with what is shown.</p>
+    <button id="kosync-btn" class="secondary" style="margin-top:0">Make a KOReader sync key</button>
+    <p class="muted" id="kosync-text" aria-live="polite" style="word-break:break-all"></p>
     </details>
   </section>
 
@@ -4009,12 +4016,32 @@ _TOOLS_HTML = """<!DOCTYPE html>
     }).catch(function (e) { log("Backup failed: " + e.message, "log-err"); })
       .finally(function () { busy(btn, false); });
   });
+  document.getElementById("kosync-btn").addEventListener("click", function () {
+    if (!requireAuth()) return;
+    var btn = this;
+    busy(btn, true);
+    var server = "";
+    // the address other devices reach this computer at, not the one this window uses
+    api("/settings/lan", { method: "GET" }).then(function (lan) {
+      server = lan.url.replace("/reader", "/kosync");
+      return fetch("/kosync/key", { method: "POST", headers: { "Authorization": "Bearer " + token() } });
+    }).then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
+      .then(function (r) {
+        // a key made before stops working: it is shown once, only its fingerprint is kept
+        document.getElementById("kosync-text").textContent =
+          "Server: " + server + "   Username: " + r.username + "   Password: " + r.key +
+          "   (shown this once; making another replaces it)";
+      })
+      .catch(function (e) { log("Couldn't make the sync key: " + e.message, "log-err"); })
+      .finally(function () { busy(btn, false); });
+  });
   document.getElementById("phone-btn").addEventListener("click", function () {
     if (!requireAuth()) return;
     var box = document.getElementById("phone-box");
     if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
     api("/settings/lan", { method: "GET" }).then(function (r) {
       document.getElementById("phone-url").textContent = r.url;
+      document.getElementById("phone-opds").textContent = r.url.replace("/reader", "/opds");
       return fetch("/api/settings/lan-qr", { headers: { "Authorization": "Bearer " + token() } });
     }).then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.text(); })
       .then(function (svg) {
@@ -4105,7 +4132,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
 async def tools_page(request: Request) -> Response:
     from ..context import ctx
 
-    info = f"Lightnovel Crawler v{ctx.config.app.version} · build {ctx.config.app.build}"
+    info = f"Sunken Library v{ctx.config.app.version} · build {ctx.config.app.build}"
     # Encoded and gzipped once per build info; a revalidating browser gets a 304.
     page = text_blob(
         themed(_TOOLS_HTML).replace("__BUILD_INFO__", info), "text/html; charset=utf-8"

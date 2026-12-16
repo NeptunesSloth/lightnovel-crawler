@@ -9,7 +9,6 @@ shelves them apart from manga. A CBR is a RAR archive: Windows' own ``tar``
 
 from dataclasses import dataclass, field
 import logging
-import os
 from pathlib import Path
 import re
 import shutil
@@ -21,7 +20,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from ..context import ctx
-from ..utils.file_tools import safe_filename
+from ..utils.file_tools import files_in, natural_key, safe_filename
 from .importer import (
     ParsedBook,
     ParsedChapter,
@@ -40,7 +39,6 @@ SUFFIXES = (".cbz", ".cbr")
 DEPTH = 6
 EXTRAS = 100000  # issues with no number of their own are numbered after this
 
-_RE_DIGITS = re.compile(r"(\d+)")
 _RE_BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 # what ends a name before its issue number: "Saga 001", "Saga #1", "Saga - 001", "Saga v2 012"
 _RE_ISSUE = re.compile(r"[\s_#-]*(?:v\d+[\s_-]*)?#?(\d+(?:\.\d+)?)\s*$", re.I)
@@ -74,26 +72,6 @@ class Series:
     issues: List[Issue] = field(default_factory=list)
 
 
-def _natural(name: str) -> List[object]:
-    return [int(part) if part.isdigit() else part.lower() for part in _RE_DIGITS.split(name)]
-
-
-def _files(folder: Path, depth: int = DEPTH) -> List[Path]:
-    found: List[Path] = []
-    try:
-        entries = sorted(os.scandir(folder), key=lambda e: _natural(e.name))
-    except OSError:
-        return found
-    for entry in entries:
-        if entry.name.startswith("."):
-            continue
-        if entry.is_dir() and depth > 0:
-            found += _files(Path(entry.path), depth - 1)
-        elif entry.is_file() and Path(entry.name).suffix.lower() in SUFFIXES:
-            found.append(Path(entry.path))
-    return found
-
-
 def comic_info(file: Path) -> Dict[str, str]:
     """What the issue's ComicInfo.xml says (Series, Number, Title, Writer, Summary…)."""
     try:
@@ -119,7 +97,7 @@ def _number(value: str) -> Optional[float]:
 
 def plans(path: Path) -> List[Series]:
     """The series at ``path``, each with its issues in order."""
-    files = [path] if path.is_file() else _files(path)
+    files = [path] if path.is_file() else files_in(path, SUFFIXES, DEPTH)
     if not files:
         raise ValueError(f"No CBZ or CBR files in {path}")
     found: Dict[str, Series] = {}
@@ -142,7 +120,9 @@ def plans(path: Path) -> List[Series]:
             title = f"{title} {info['Title']}" if number is not None else info["Title"]
         series.issues.append(Issue(file=file, title=title, number=number))
     for series in found.values():
-        series.issues.sort(key=lambda i: (i.number is None, i.number or 0, _natural(i.file.name)))
+        series.issues.sort(
+            key=lambda i: (i.number is None, i.number or 0, natural_key(i.file.name))
+        )
     return list(found.values())
 
 

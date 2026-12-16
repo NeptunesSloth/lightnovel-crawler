@@ -45,6 +45,7 @@ STAMP = ".lncrawl-library"
 MOVE_LOG = "move.log"
 # What the stamp says once the app runs from the folder. A folder that says so
 # and has a database is somebody's library, not the leftovers of a move.
+# on disk in libraries already made: the old name stays, or they stop being recognised
 IN_USE = "Lightnovel Crawler library, in use"
 DATABASE = "sqlite.db"
 _DATABASE_FILES = (DATABASE, f"{DATABASE}-wal", f"{DATABASE}-shm")
@@ -256,13 +257,13 @@ def finish_in_view(work: Callable[[Report], None], heading: Optional[str] = None
     before the app has a window. With nothing on screen that looked like an app
     that would not open, and was closed or started a second time.
     """
-    heading = heading or "Lightnovel Crawler is finishing the library move.\nPlease leave it open."
+    heading = heading or "Sunken Library is finishing the library move.\nPlease leave it open."
     state: Dict[str, Any] = {"text": "Starting…", "error": None}
 
     def report(text: str) -> None:
         state["text"] = text
         if not _desktop_app():
-            print(f"Lightnovel Crawler: {text}", file=sys.stderr)
+            print(f"Sunken Library: {text}", file=sys.stderr)
 
     def run() -> None:
         try:
@@ -304,7 +305,7 @@ def resolve(base: Path) -> Path:
         try:
             finish_in_view(
                 lambda report: split(base, current, Path(split_to), report),
-                "Lightnovel Crawler is keeping the library on this computer\n"
+                "Sunken Library is keeping the library on this computer\n"
                 "and the books on the drive. Please leave it open.",
             )
             return Path(split_to)
@@ -999,7 +1000,7 @@ def _database_free(drive: Path) -> None:
         except OSError as error:
             raise OSError(
                 f"{file} is open in another program, most likely another copy of "
-                f"Lightnovel Crawler still running: close it (Task Manager, every "
+                f"Sunken Library still running: close it (Task Manager, every "
                 f"lncrawl) and start the app again ({error})"
             ) from error
         os.replace(trial, file)

@@ -1,6 +1,6 @@
 from typing import List
 
-from fastapi import APIRouter, Body, Form, Query, Security
+from fastapi import APIRouter, Body, Form, Query, Request, Security
 
 from ...context import ctx
 from ...dao import ActivityType, User, UserToken
@@ -17,7 +17,7 @@ from ..models import (
     TokenResponse,
     UpdateRequest,
 )
-from ..security import ensure_user
+from ..security import ensure_user, refuse_default_admin
 
 # The root router
 router = APIRouter()
@@ -25,12 +25,14 @@ router = APIRouter()
 
 @router.post("/login", summary="Login with username or email and password")
 def login(
+    request: Request,
     credentials: LoginRequest = Body(
         default=...,
         description="The login credentials",
     ),
 ) -> LoginResponse:
     user = ctx.users.verify(credentials)
+    refuse_default_admin(user, request)
     token = ctx.users.generate_token(user)
     return LoginResponse(
         token=token,

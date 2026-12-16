@@ -73,7 +73,7 @@ def watch(close: Callable[[], None]) -> None:
                 logger.warning(f"Battery at {found[1]}%: closing the app before it runs flat")
                 desktop_notify(
                     "Battery nearly flat",
-                    "Lightnovel Crawler closed itself safely. Plug in and open it again.",
+                    "Sunken Library closed itself safely. Plug in and open it again.",
                 )
                 close()
                 return

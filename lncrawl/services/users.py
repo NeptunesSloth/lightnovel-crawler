@@ -224,6 +224,10 @@ class UserService:
                 user.name = body.name
             if body.password is not None:
                 user.password = self._hash(body.password)
+                if user.email == ctx.config.app.admin_email:
+                    # setup_admin() sets the admin's password from the config at every
+                    # start: without this, one changed in the app was undone by a restart
+                    ctx.config.app.admin_password = body.password
             if body.role is not None:
                 user.role = body.role
             if body.tier is not None:

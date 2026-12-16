@@ -99,6 +99,7 @@ The library can be moved to another drive from the app (Tools → Library and dr
 
 ## Conventions
 
+- **Name**: the app is shown to users as **Sunken Library** (a fork of Lightnovel Crawler). The package and command (`lncrawl`), the data folder (`LNCrawl`), `LNCRAWL_DATA_PATH`, the installer AppId, the `LNCrawl` / `LNCrawl swap` folder names and the `IN_USE` stamp text are kept as they are: existing installs and libraries depend on them.
 - **`ruff`** ([pyproject.toml](pyproject.toml)): line-length 100, double quotes, target py39. Excludes `lncrawl/cloudscraper` (vendored fork), `lncrawl-web`, `res`, `logs`.
 - **f-strings**: always use f-strings for string interpolation — never `%`-formatting or `.format()`.
 - **Type annotations**: always add type annotations to function signatures and variable declarations.

@@ -1,5 +1,5 @@
 # =============================================================================
-# Lightnovel Crawler — developer tasks (uv, git, docker)
+# Sunken Library — developer tasks (uv, git, docker)
 # =============================================================================
 
 .PHONY: all \
@@ -41,7 +41,7 @@ all: install
 # =============================================================================
 
 version:
-	@echo Lightnovel Crawler: $(VERSION)
+	@echo Sunken Library: $(VERSION)
 
 remove-tag:
 	git diff --exit-code HEAD

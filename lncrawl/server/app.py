@@ -2,11 +2,12 @@ import asyncio
 from contextlib import asynccontextmanager
 import mimetypes
 from pathlib import Path
+import re
 from typing import Dict, Optional, Tuple
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from ..assets.version import get_version
 from ..context import ctx
@@ -14,9 +15,13 @@ from ..exceptions import ServerErrors, get_exception_handlers
 from .api import router as api
 from .caching import Blob, FileBlobCache, blob_response, text_blob
 from .downloads import router as downloads_router
+from .first_password import router as first_password_router
+from .kosync import router as kosync_router
 from .middleware.compression import SelectiveGZipMiddleware
 from .middleware.staticfiles import CustomStaticFiles, StaticFilesGuard
+from .opds import router as opds_router
 from .reader import router as reader_router
+from .security import needs_first_password
 from .tools import router as tools_router
 
 web_dir = (Path(__file__).parent / "web").absolute()
@@ -102,7 +107,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     version=get_version(),
-    title="Lightnovel Crawler",
+    title="Sunken Library",
     description="Download novels from online sources and generate e-books",
     lifespan=lifespan,
     exception_handlers=get_exception_handlers(),
@@ -153,6 +158,9 @@ app.include_router(api, prefix="/api")
 app.include_router(tools_router)
 app.include_router(downloads_router)
 app.include_router(reader_router)
+app.include_router(opds_router)
+app.include_router(first_password_router)
+app.include_router(kosync_router)
 
 # Mount static files
 app.mount("/static", CustomStaticFiles(), name="static")
@@ -181,7 +189,20 @@ def health() -> Dict[str, object]:
 # good; the entry points that must pick up a new build stay uncached.
 _NO_CACHE = "no-cache, no-store, must-revalidate"
 _IMMUTABLE = "public, max-age=31536000, immutable"
-_web_cache = FileBlobCache()
+# The web build comes ready-made from the project this one was forked from, under
+# its name, and each sync would undo a rename made in the files: so it is renamed
+# as it is read. Not the terms and privacy pages (they are that project's own) nor
+# its "Support …" button (the money goes to its authors).
+_RE_OLD_NAME = re.compile(rb"(?<!Support )Lightnovel Crawler")
+
+
+def _renamed(path: Path, body: bytes) -> bytes:
+    if path.suffix in (".js", ".webmanifest") or path.name == "index.html":
+        return _RE_OLD_NAME.sub(b"Sunken Library", body)
+    return body
+
+
+_web_cache = FileBlobCache(edit=_renamed)
 _web_root = web_dir.resolve()
 
 
@@ -221,6 +242,10 @@ async def serve_web(request: Request, fallback: str) -> Response:
     loop = asyncio.get_running_loop()
     target_file, blob = await loop.run_in_executor(None, _load_web_file, fallback)
     headers: Dict[str, str] = {}
+    if target_file.name == "index.html" and needs_first_password(
+        request.client.host if request.client else None
+    ):
+        return RedirectResponse("/set-password", status_code=303)
     if target_file.name in {"index.html", "sw.js", "registerSW.js"}:
         headers["Cache-Control"] = _NO_CACHE
     elif target_file.parent == _web_root / "assets":

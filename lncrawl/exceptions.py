@@ -113,6 +113,11 @@ class ServerErrors:
     token_invalid = ServerError(status.HTTP_403_FORBIDDEN, "Invalid token")
     token_expired = ServerError(status.HTTP_403_FORBIDDEN, "Token expired")
     inactive_user = ServerError(status.HTTP_403_FORBIDDEN, "User is inactive")
+    first_password = ServerError(
+        status.HTTP_403_FORBIDDEN,
+        "The built-in password only works on the computer the app runs on. "
+        "Choose a new one first: open /set-password on this address",
+    )
     user_exists = ServerError(status.HTTP_409_CONFLICT, "User already exists")
     email_not_verified = ServerError(status.HTTP_401_UNAUTHORIZED, "Email is not verified")
     email_already_verified = ServerError(status.HTTP_409_CONFLICT, "Email is already verified")

@@ -89,7 +89,7 @@ def __build_options(artifact: Artifact, novel: Novel) -> List[Option]:
         ("tags", ",".join(novel.tags)),
         ("series", novel.title),
         ("publisher", novel.url),
-        ("book-producer", "Lightnovel Crawler"),
+        ("book-producer", "Sunken Library"),
     ]
     language = artifact.language or novel.language
     if language:

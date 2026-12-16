@@ -1,4 +1,4 @@
-# Lightnovel Crawler
+# Sunken Library
 
 [![download win](https://img.shields.io/badge/download-lncrawl.exe-red?logo=windows&style=for-the-badge)](https://go.bitanon.dev/lncrawl-windows)
 [![download linux](<https://img.shields.io/badge/download-lncrawl_(linux)-brown?logo=linux&style=for-the-badge>)](https://go.bitanon.dev/lncrawl-linux)
@@ -13,7 +13,11 @@
 [![Lint](https://github.com/lncrawl/lightnovel-crawler/actions/workflows/lint.yml/badge.svg)](https://github.com/lncrawl/lightnovel-crawler/actions/workflows/lint.yml)
 [![Build and Publish](https://github.com/lncrawl/lightnovel-crawler/actions/workflows/release.yml/badge.svg)](https://github.com/lncrawl/lightnovel-crawler/actions/workflows/release.yml)
 
-**Lightnovel Crawler** downloads web novels and similar fiction from hundreds of online reading sites and saves them as e-books — so you can read offline on your phone, tablet, or e-reader.
+**Sunken Library** fetches web novels, comics, video and audio and keeps them in one library on your own computer — to read, watch and listen offline, on this machine or on your phone.
+
+> Sunken Library is a fork of [Lightnovel Crawler](https://github.com/lncrawl/lightnovel-crawler). The command is still `lncrawl`, and the download links, badges and `pip install` below are the original project's builds, which do not have this fork's additions. To run this fork, use [Local dev setup](#local-dev-setup).
+
+It downloads web novels and similar fiction from hundreds of online reading sites and saves them as e-books — so you can read offline on your phone, tablet, or e-reader.
 
 - Download a story you follow as a single EPUB instead of bookmarking hundreds of web pages.
 - Run a private home server to collect and read all your novels in one place.
@@ -146,7 +150,9 @@ The web UI lets you browse, download, and read novels without touching the comma
 
 **Open in browser:** Visit **http://localhost:8181**.
 
-**First-time login:** `admin` / `admin`. Change your password in **Settings → Account**.
+**First-time login:** `admin` / `admin`, on the computer the app runs on. Opened from anywhere else (a phone, another computer, a Docker container's host) the app first asks you to choose your own password; `admin` / `admin` does not sign in there. Change it later in **Settings → Account**.
+
+**E-reader apps:** KOReader, Moon+ Reader, KyBook and the like can add the library as an OPDS catalog at `http://<this computer>:8181/opds`, with the same email and password. KOReader can also keep your reading position here: make a sync key in **Tools → Read on your phone**, and set the custom sync server it shows.
 
 **Downloading a novel:**
 

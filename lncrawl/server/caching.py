@@ -17,7 +17,7 @@ import hashlib
 import os
 from pathlib import Path
 import threading
-from typing import Dict, Mapping, Optional, Tuple
+from typing import Callable, Dict, Mapping, Optional, Tuple
 
 from fastapi import Request
 from fastapi.responses import FileResponse, Response
@@ -98,8 +98,13 @@ class FileBlobCache:
     above ``max_size`` are not held; ``get`` returns ``None`` for them.
     """
 
-    def __init__(self, max_size: int = 8 * 1024 * 1024) -> None:
+    def __init__(
+        self,
+        max_size: int = 8 * 1024 * 1024,
+        edit: Optional[Callable[[Path, bytes], bytes]] = None,
+    ) -> None:
         self.max_size = max_size
+        self.edit = edit  # changes a file's bytes as they are read, before they are held
         self._lock = threading.Lock()
         self._items: Dict[Path, Tuple[int, int, Blob]] = {}
 
@@ -115,7 +120,8 @@ class FileBlobCache:
             hit = self._items.get(path)
         if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
             return hit[2]
-        blob = make_blob(path.read_bytes(), media_type)
+        body = path.read_bytes()
+        blob = make_blob(self.edit(path, body) if self.edit else body, media_type)
         with self._lock:
             self._items[path] = (st.st_mtime_ns, st.st_size, blob)
         return blob

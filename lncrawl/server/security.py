@@ -1,6 +1,7 @@
+import ipaddress
 from typing import Optional
 
-from fastapi import Security
+from fastapi import Request, Security
 from fastapi.security import (
     HTTPAuthorizationCredentials,
     HTTPBasic,
@@ -17,8 +18,29 @@ from .models import LoginRequest
 basic_auth = HTTPBasic(auto_error=False)
 bearer_auth = HTTPBearer(auto_error=False)
 
+DEFAULT_PASSWORD = "admin"
+
+
+def needs_first_password(client_host: Optional[str]) -> bool:
+    """The admin still has the password every install starts with, and the request
+    is from another machine: there it opens nothing until one is chosen at /set-password."""
+    if ctx.config.app.admin_password != DEFAULT_PASSWORD:
+        return False
+    try:
+        return not ipaddress.ip_address(client_host or "").is_loopback
+    except ValueError:
+        return True
+
+
+def refuse_default_admin(user: User, request: Request) -> None:
+    if user.email == ctx.config.app.admin_email and needs_first_password(
+        request.client.host if request.client else None
+    ):
+        raise ServerErrors.first_password
+
 
 def ensure_user(
+    request: Request,
     security_scopes: SecurityScopes,
     basic: Optional[HTTPBasicCredentials] = Security(basic_auth),
     bearer: Optional[HTTPAuthorizationCredentials] = Security(bearer_auth),
@@ -36,6 +58,7 @@ def ensure_user(
         raise ServerErrors.unauthorized
     if not user.is_active:
         raise ServerErrors.inactive_user
+    refuse_default_admin(user, request)
     return user
 
 
