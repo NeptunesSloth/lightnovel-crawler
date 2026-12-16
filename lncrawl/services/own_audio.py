@@ -18,7 +18,7 @@ import threading
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from ..context import ctx
-from ..utils.file_tools import safe_filename
+from ..utils.file_tools import files_in, natural_key, safe_filename
 from .hls import ffmpeg
 from .importer import ParsedBook, ParsedChapter, _sync_structure, _upsert_novel, _write_chapters
 
@@ -64,10 +64,6 @@ class Album:
     tracks: List[Track] = field(default_factory=list)
 
 
-def _natural(name: str) -> List[object]:
-    return [int(part) if part.isdigit() else part.lower() for part in _RE_NUMBER.split(name)]
-
-
 def _first_number(value: str) -> int:
     found = _RE_NUMBER.search(value or "")
     return int(found.group(1)) if found else 0
@@ -90,28 +86,12 @@ def tags_of(exe: str, file: Path) -> Dict[str, str]:
     return tags
 
 
-def _audio_in(folder: Path, depth: int = DEPTH) -> List[Path]:
-    found: List[Path] = []
-    try:
-        entries = sorted(os.scandir(folder), key=lambda e: _natural(e.name))
-    except OSError:
-        return found
-    for entry in entries:
-        if entry.name.startswith("."):
-            continue
-        if entry.is_dir() and depth > 0:
-            found += _audio_in(Path(entry.path), depth - 1)
-        elif entry.is_file() and Path(entry.name).suffix.lower() in AUDIO_SUFFIXES:
-            found.append(Path(entry.path))
-    return found
-
-
 def plans(path: Path) -> List[Album]:
     """The albums (or books) at ``path``: grouped by their album tag, else their folder."""
     exe = ffmpeg()
     if not exe:
         raise ValueError("ffmpeg is missing: it is needed to read the files' tags")
-    files = [path] if path.is_file() else _audio_in(path)
+    files = [path] if path.is_file() else files_in(path, AUDIO_SUFFIXES, DEPTH)
     if not files:
         raise ValueError(f"No music or audiobook files in {path}")
     albums: Dict[Tuple[str, str], Album] = {}
@@ -133,7 +113,7 @@ def plans(path: Path) -> List[Album]:
             )
         )
     for album in albums.values():
-        album.tracks.sort(key=lambda t: (t.disc, t.number or 10**6, _natural(str(t.file))))
+        album.tracks.sort(key=lambda t: (t.disc, t.number or 10**6, natural_key(str(t.file))))
     return list(albums.values())
 
 

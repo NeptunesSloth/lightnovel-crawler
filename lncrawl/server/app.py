@@ -16,6 +16,7 @@ from .caching import Blob, FileBlobCache, blob_response, text_blob
 from .downloads import router as downloads_router
 from .middleware.compression import SelectiveGZipMiddleware
 from .middleware.staticfiles import CustomStaticFiles, StaticFilesGuard
+from .opds import router as opds_router
 from .reader import router as reader_router
 from .tools import router as tools_router
 
@@ -153,6 +154,7 @@ app.include_router(api, prefix="/api")
 app.include_router(tools_router)
 app.include_router(downloads_router)
 app.include_router(reader_router)
+app.include_router(opds_router)
 
 # Mount static files
 app.mount("/static", CustomStaticFiles(), name="static")

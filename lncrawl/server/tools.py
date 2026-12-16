@@ -1115,6 +1115,8 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <p class="muted" id="phone-url" style="word-break:break-all"></p>
       <p class="hint">Scan with your phone's camera, then sign in with the same email and
         password. If it doesn't load, allow the app through Windows Firewall.</p>
+      <p class="hint">In an e-reader app (KOReader, Moon+ Reader, KyBook), add this as an OPDS
+        catalog to download books into the app: <span id="phone-opds" style="word-break:break-all"></span></p>
     </div>
     </details>
   </section>
@@ -4015,6 +4017,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
     api("/settings/lan", { method: "GET" }).then(function (r) {
       document.getElementById("phone-url").textContent = r.url;
+      document.getElementById("phone-opds").textContent = r.url.replace("/reader", "/opds");
       return fetch("/api/settings/lan-qr", { headers: { "Authorization": "Bearer " + token() } });
     }).then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.text(); })
       .then(function (svg) {

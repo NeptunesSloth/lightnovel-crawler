@@ -26,7 +26,7 @@ import sqlmodel as sq
 from ..context import ctx
 from ..dao import Chapter
 from ..exceptions import AbortedException
-from ..utils.file_tools import atomic_write, safe_filename
+from ..utils.file_tools import atomic_write, natural_key, safe_filename
 from . import episode_names, novel_fix, posters
 from .crawler import video_file
 from .importer import (
@@ -112,7 +112,6 @@ _RE_DASHED = re.compile(r"\s-\s*(\d{1,3})(?:\s*-\s|$)")
 _RE_SXXEYY = re.compile(r"\bS(\d{1,2})[ ._-]*E(\d{1,3})\b", re.I)
 _RE_NXNN = re.compile(r"\b(\d{1,2})x(\d{2,3})\b")
 _RE_EPISODE = re.compile(r"\b(?:episode|ep|e)[ ._-]*(\d{1,3})\b", re.I)
-_RE_NUMBER = re.compile(r"(\d+)")
 _RE_LANGUAGE = re.compile(r"\.([a-z]{2,3}(?:-[a-z]{2,4})?)$", re.I)
 # what a file name carries that is no part of the title
 _RE_JUNK = re.compile(
@@ -149,10 +148,6 @@ class OwnTitle:
         return sorted({episode.season for episode in self.episodes})
 
 
-def _natural(name: str) -> List[object]:
-    return [int(part) if part.isdigit() else part.casefold() for part in _RE_NUMBER.split(name)]
-
-
 def clean_title(name: str, keep: bool = True) -> str:
     """A title from a file or folder name: "The.Big.Sleep.1946.1080p.BluRay" -> "The Big Sleep 1946".
 
@@ -171,7 +166,7 @@ def _videos_in(folder: Path, depth: int = DEPTH) -> List[Path]:
     """Every video under ``folder``, in natural order, but a film's bonus material."""
     found: List[Path] = []
     try:
-        entries = sorted(os.scandir(folder), key=lambda entry: _natural(entry.name))
+        entries = sorted(os.scandir(folder), key=lambda entry: natural_key(entry.name))
     except OSError:
         return found
     for entry in entries:
@@ -495,7 +490,7 @@ def _show(root: Path, files: List[Path], named: str) -> OwnTitle:
         else:
             name = f"Episode {episode.number}"
         episode.title = name + (f": {episode.title}" if episode.title else "")
-    episodes.sort(key=lambda e: (e.season == 0, e.season, e.number, _natural(e.file.name)))
+    episodes.sort(key=lambda e: (e.season == 0, e.season, e.number, natural_key(e.file.name)))
     return OwnTitle("tv", named, episodes, _cover_of(root))
 
 

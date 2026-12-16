@@ -47,7 +47,7 @@ from ..context import ctx
 from ..core import Chapter as CrawlerChapter, Volume as CrawlerVolume
 from ..dao import Artifact, Chapter, ChapterImage, Novel, OutputFormat
 from ..exceptions import AbortedException
-from ..utils.file_tools import atomic_write, safe_filename
+from ..utils.file_tools import atomic_write, natural_key, safe_filename
 from ..utils.url_tools import extract_host
 from . import novel_fix
 from .series_format import RE_VIDEO_FILE, SERIES_FILE, SERIES_FORMAT, VIDEO_DIR
@@ -88,7 +88,6 @@ _IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif")
 # The page names this app's CBZ uses: chapter serial, then page number.
 _RE_CBZ_PAGE = re.compile(r"^(\d{5})_(\d{4})\.\w+$")
 _RE_IMAGE_ID = re.compile(r"^[0-9a-f]{32}$")
-_RE_DIGITS = re.compile(r"(\d+)")
 
 _CONTAINER = "META-INF/container.xml"
 _NS = {
@@ -773,10 +772,6 @@ def _read_spine(
 # --------------------------------------------------------------------------- #
 
 
-def _natural_key(name: str) -> List[Union[int, str]]:
-    return [int(p) if p.isdigit() else p.lower() for p in _RE_DIGITS.split(name)]
-
-
 def parse_cbz(data: Payload, member: str) -> Optional[ParsedBook]:
     """Rebuild a comic archive as chapters of page images.
 
@@ -798,7 +793,7 @@ def parse_cbz(data: Payload, member: str) -> Optional[ParsedBook]:
                 and info.filename.lower().endswith(_IMAGE_SUFFIXES)
                 and not posixpath.basename(info.filename).startswith(".")
             ),
-            key=_natural_key,
+            key=natural_key,
         )
         if not pages:
             return None

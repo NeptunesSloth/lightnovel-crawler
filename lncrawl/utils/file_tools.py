@@ -2,19 +2,44 @@ from contextlib import contextmanager
 import logging
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import stat
 import subprocess
 import tempfile
 import time
-from typing import Iterator, Union
+from typing import Iterator, List, Tuple, Union
 
 from slugify import slugify
 
 from .platforms import Platform
 
 logger = logging.getLogger(__name__)
+
+_RE_DIGITS = re.compile(r"(\d+)")
+
+
+def natural_key(name: str) -> List[Union[int, str]]:
+    """Sort key that puts "Part 2" before "Part 10"."""
+    return [int(p) if p.isdigit() else p.casefold() for p in _RE_DIGITS.split(name)]
+
+
+def files_in(folder: Path, suffixes: Tuple[str, ...], depth: int) -> List[Path]:
+    """Every file under ``folder`` with one of ``suffixes``, in natural order; hidden ones left out."""
+    found: List[Path] = []
+    try:
+        entries = sorted(os.scandir(folder), key=lambda e: natural_key(e.name))
+    except OSError:
+        return found
+    for entry in entries:
+        if entry.name.startswith("."):
+            continue
+        if entry.is_dir() and depth > 0:
+            found += files_in(Path(entry.path), suffixes, depth - 1)
+        elif entry.is_file() and Path(entry.name).suffix.lower() in suffixes:
+            found.append(Path(entry.path))
+    return found
 
 
 @contextmanager
