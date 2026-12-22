@@ -12,13 +12,18 @@ from typing import Any, Dict, List, Optional
 from ..context import ctx
 from ..dao import Novel
 
-# a video title's kind is one of its tags (the Reader reads it from them)
-KINDS = {"movie": "Movie", "tv": "TV Show", "anime": "Anime"}
+# a title's kind is one of its tags (the Reader reads it from them): a video's,
+# or a comic's, which a site often does not say (a manhwa read in English came
+# out as manga)
+VIDEO_KINDS = {"movie": "Movie", "tv": "TV Show", "anime": "Anime"}
+COMIC_KINDS = {"manga": "Manga", "manhwa": "Manhwa", "manhua": "Manhua"}
+KINDS = {**VIDEO_KINDS, **COMIC_KINDS}
 
 
 def with_kind(tags: List[str], kind: str) -> List[str]:
-    """``tags`` with ``kind``'s tag in place of any other kind's."""
-    kinds = {name.lower() for name in KINDS.values()}
+    """``tags`` with ``kind``'s tag in place of any other kind's of its sort."""
+    sort = VIDEO_KINDS if kind in VIDEO_KINDS else COMIC_KINDS
+    kinds = {name.lower() for name in sort.values()}
     return [KINDS[kind]] + [tag for tag in tags if str(tag).lower() not in kinds]
 
 
@@ -65,7 +70,7 @@ def fix(
             raise ValueError("A title needs a name")
         fixed["title"] = title
     if kind is not None:
-        if kind not in KINDS:
+        if kind not in (COMIC_KINDS if novel.manga else VIDEO_KINDS):
             raise ValueError(f"Not a kind: {kind}")
         fixed["kind"] = kind
     if picture is None and find_poster:

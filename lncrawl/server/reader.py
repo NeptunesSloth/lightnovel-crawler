@@ -644,7 +644,7 @@ _READER_HTML = """<!DOCTYPE html>
       <button id="names-btn" class="secondary hidden" title="Name the episodes and get season posters from TVmaze (needs a connection)">🏷 Get episode names</button>
       <button id="meta-btn" class="secondary hidden" title="Look up its year, rating, cast, summary, backdrop and episode descriptions on IMDb (films, TV) or Kitsu (anime), as Plex does (needs a connection)">ℹ Get details</button>
       <button id="match-btn" class="secondary hidden" title="The wrong film or show, or none found? Choose the right one from IMDb's or Kitsu's list, as in Plex">🔎 Fix match</button>
-      <button id="fix-btn" class="secondary" title="Wrong film, show or poster? Change the name, year, kind or poster">✎ Fix details</button>
+      <button id="fix-btn" class="secondary" title="Wrong film, show, poster or shelf? Change the name, year, kind or poster">✎ Fix details</button>
       <button id="ip-btn" class="secondary hidden" title="Put this on your iPhone over its cable, through iTunes (plays in the TV app)">📲 Send to iPhone</button>
       <button id="ab-btn" class="secondary hidden" title="Read chapters aloud into an audiobook for your iPhone (no internet needed)">🎧 Audiobook</button>
       <span id="offline-msg" class="muted"></span>
@@ -662,7 +662,7 @@ _READER_HTML = """<!DOCTYPE html>
       <div class="fix-row"><label for="fix-name">Name</label> <input id="fix-name" type="text" style="width:260px" /></div>
       <div class="fix-row"><label for="fix-year">Year</label> <input id="fix-year" type="number" min="1880" max="2100" inputmode="numeric" placeholder="none" style="width:90px" /></div>
       <div class="fix-row" id="fix-kind-row"><label for="fix-kind">Kind</label>
-        <select id="fix-kind"><option value="movie">Movie</option><option value="tv">TV show</option><option value="anime">Anime</option></select></div>
+        <select id="fix-kind"></select></div>
       <button id="fix-save" class="primary">Save</button>
       <button id="fix-poster" class="secondary" title="Look the poster up again by this name and year (needs the internet)">Find the poster again</button>
       <button id="fix-file-btn" class="secondary" title="A poster or cover saved on this computer">Use a picture…</button>
@@ -1252,6 +1252,8 @@ _READER_HTML = """<!DOCTYPE html>
     if ((n.tags || []).some(function (t) { return String(t).toLowerCase() === "comic"; })) return "western";
     if (tags.indexOf("manhwa") >= 0) return "manhwa";
     if (tags.indexOf("manhua") >= 0) return "manhua";
+    // said to be manga (by its site, or in Fix details): its language does not say otherwise
+    if ((n.tags || []).some(function (t) { return String(t).toLowerCase() === "manga"; })) return "manga";
     var lang = (n.language || "").toLowerCase().slice(0, 2);
     if (lang === "ko") return "manhwa";
     if (lang === "zh") return "manhua";
@@ -3623,9 +3625,18 @@ _READER_HTML = """<!DOCTYPE html>
     byId("fix-name").value = m ? m[1] : (novel.title || "");
     byId("fix-year").value = m ? m[2] : "";
     var video = isVideo(novel);
-    byId("fix-kind-row").classList.toggle("hidden", !video);
+    // a comic's kind is guessed from its tags and language; comics added from files stay comics
+    var comic = !video && !!novel.manga && mediaType(novel) !== "western";
+    var kinds = video ? [["movie", "Movie"], ["tv", "TV show"], ["anime", "Anime"]]
+      : comic ? [["manga", "Manga (Japanese)"], ["manhwa", "Manhwa (Korean)"], ["manhua", "Manhua (Chinese)"]] : [];
+    byId("fix-kind").innerHTML = "";
+    kinds.forEach(function (k) {
+      var o = document.createElement("option"); o.value = k[0]; o.textContent = k[1]; byId("fix-kind").appendChild(o);
+    });
+    byId("fix-kind-row").classList.toggle("hidden", !kinds.length);
     byId("fix-poster").classList.toggle("hidden", !video);
     if (video) byId("fix-kind").value = isMovie(novel) ? "movie" : mediaType(novel) === "anime" ? "anime" : "tv";
+    if (comic) byId("fix-kind").value = mediaType(novel);
     // sent only when changed: an anime film shows as Movie here, and keeps its Anime tag
     byId("fix-kind").dataset.was = byId("fix-kind").value;
     byId("fix-msg").textContent = "";
@@ -3661,7 +3672,7 @@ _READER_HTML = """<!DOCTYPE html>
   byId("fix-save").addEventListener("click", function () {
     if (!byId("fix-name").value.trim()) { byId("fix-msg").textContent = "A title needs a name."; return; }
     var body = { title: fixTitle() };
-    if (isVideo(current.novel) && byId("fix-kind").value !== byId("fix-kind").dataset.was) body.kind = byId("fix-kind").value;
+    if (byId("fix-kind").value && byId("fix-kind").value !== byId("fix-kind").dataset.was) body.kind = byId("fix-kind").value;
     fixSend("/novel/" + current.novel.id + "/fix", { method: "PATCH", body: JSON.stringify(body) });
   });
   byId("fix-poster").addEventListener("click", function () {

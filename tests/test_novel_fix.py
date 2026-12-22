@@ -83,6 +83,29 @@ class NovelFixTests(unittest.TestCase):
             novel_fix.fix("n", title="Ben 10 (2005)", kind="tv", find_poster=True)
         fetch.assert_called_once_with("Ben 10 (2005)", True, None)
 
+    def test_a_comic_is_put_on_the_shelf_it_belongs_to(self) -> None:
+        with sq.Session(self.engine) as session:
+            session.add(
+                Novel(
+                    id="m",
+                    title="Solo Leveling",
+                    url="https://e.com/solo",
+                    domain="e.com",
+                    manga=True,
+                    tags=["Manga", "Action", "Anime"],  # read in English: filed as manga
+                )
+            )
+            session.commit()
+        got = novel_fix.fix("m", kind="manhwa")
+        self.assertEqual(got.tags, ["Manhwa", "Action", "Anime"])  # only a comic's kind gives way
+        got.tags = ["Manga", "Action"]  # what its site says again
+        novel_fix.keep_fixes(got)
+        self.assertEqual(got.tags, ["Manhwa", "Action"])
+        with self.assertRaises(ValueError):
+            novel_fix.fix("m", kind="tv")  # a comic is no show
+        with self.assertRaises(ValueError):
+            novel_fix.fix("n", kind="manhua")  # nor a show a comic
+
     def test_wrong_input_is_refused(self) -> None:
         for kwargs in ({"title": "  "}, {"kind": "novel"}, {"picture": b"not a picture"}):
             with self.assertRaises(ValueError):
