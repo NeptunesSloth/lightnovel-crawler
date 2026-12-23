@@ -17,14 +17,17 @@ from ..dao import Novel
 # out as manga)
 VIDEO_KINDS = {"movie": "Movie", "tv": "TV Show", "anime": "Anime"}
 COMIC_KINDS = {"manga": "Manga", "manhwa": "Manhwa", "manhua": "Manhua"}
-KINDS = {**VIDEO_KINDS, **COMIC_KINDS}
+# a published book has the tag; a web novel is what has none
+TEXT_KINDS = {"novel": "", "book": "Book"}
+KINDS = {**VIDEO_KINDS, **COMIC_KINDS, **TEXT_KINDS}
 
 
 def with_kind(tags: List[str], kind: str) -> List[str]:
     """``tags`` with ``kind``'s tag in place of any other kind's of its sort."""
-    sort = VIDEO_KINDS if kind in VIDEO_KINDS else COMIC_KINDS
+    sort = next(sort for sort in (VIDEO_KINDS, COMIC_KINDS, TEXT_KINDS) if kind in sort)
     kinds = {name.lower() for name in sort.values()}
-    return [KINDS[kind]] + [tag for tag in tags if str(tag).lower() not in kinds]
+    own = [KINDS[kind]] if KINDS[kind] else []
+    return own + [tag for tag in tags if str(tag).lower() not in kinds]
 
 
 def keep_fixes(novel: Novel) -> None:
@@ -70,7 +73,12 @@ def fix(
             raise ValueError("A title needs a name")
         fixed["title"] = title
     if kind is not None:
-        if kind not in (COMIC_KINDS if novel.manga else VIDEO_KINDS):
+        video = {str(tag).lower() for tag in novel.tags or []} & {
+            name.lower() for name in VIDEO_KINDS.values()
+        }
+        # a video that no tag calls one yet may be given either sort
+        text = {} if video else TEXT_KINDS
+        if kind not in (COMIC_KINDS if novel.manga else {**VIDEO_KINDS, **text}):
             raise ValueError(f"Not a kind: {kind}")
         fixed["kind"] = kind
     if picture is None and find_poster:

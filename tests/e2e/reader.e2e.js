@@ -181,7 +181,9 @@ async function clearFilters(page) {
     r.fulfill({ json: { id: IDS["Reading Now"], title: sent.title } });
   });
   await A.click("#fix-btn");
-  check("Fix details starts from the title's name", (await A.inputValue("#fix-name")) === "Reading Now" && (await A.isHidden("#fix-kind-row")));
+  check("Fix details starts from the title's name", (await A.inputValue("#fix-name")) === "Reading Now");
+  // a title that is all text is a web novel unless it is said to be a book
+  check("a novel can be moved to the Books shelf", (await A.inputValue("#fix-kind")) === "novel" && (await A.$$eval("#fix-kind option", (o) => o.map((x) => x.value).join())) === "novel,book");
   await A.fill("#fix-name", "Reading Later"); await A.fill("#fix-year", "2001");
   await A.click("#fix-save");
   await A.waitForFunction(() => document.getElementById("fix-msg").textContent === "Saved.");

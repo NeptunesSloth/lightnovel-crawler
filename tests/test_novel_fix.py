@@ -106,6 +106,13 @@ class NovelFixTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             novel_fix.fix("n", kind="manhua")  # nor a show a comic
 
+    def test_a_book_is_told_from_a_web_novel(self) -> None:
+        with sq.Session(self.engine) as session:
+            session.add(Novel(id="b", title="Emma", url="https://e.com/emma", domain="e.com"))
+            session.commit()
+        self.assertEqual(novel_fix.fix("b", kind="book").tags, ["Book"])
+        self.assertEqual(novel_fix.fix("b", kind="novel").tags, [])
+
     def test_wrong_input_is_refused(self) -> None:
         for kwargs in ({"title": "  "}, {"kind": "novel"}, {"picture": b"not a picture"}):
             with self.assertRaises(ValueError):

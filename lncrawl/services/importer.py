@@ -632,6 +632,8 @@ def parse_epub(data: Payload) -> Optional[ParsedBook]:
     if not book.title and book.chapters:
         book.title = book.chapters[0].title
     book.manga = _looks_like_manga(book)
+    if (book.manga or book.source_url) and "Book" in book.tags:
+        book.tags.remove("Book")  # a comic, or one this app made after all
     return book if book.title or book.chapters else None
 
 
@@ -755,6 +757,9 @@ def _read_spine(
             # not one of ours: number the documents in reading order
             fallback_serial += 1
             serial = fallback_serial
+            # an e-book from elsewhere is a published book: it goes on that shelf
+            if "Book" not in book.tags:
+                book.tags.insert(0, "Book")
 
         book.chapters.append(
             ParsedChapter(
