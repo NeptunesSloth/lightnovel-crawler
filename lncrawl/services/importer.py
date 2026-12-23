@@ -13,7 +13,9 @@ rather than merely on file. A json artifact carries the same thing as data and
 is the most faithful of all. Manga comes back with its pages: the images an
 EPUB's chapters show, and the pages of a CBZ (one chapter per folder, or per
 chapter number in the page names this app writes), are stored as chapter images
-so the Reader can show them. Formats whose text cannot be recovered (pdf, mobi)
+so the Reader can show them. A PDF with text in it comes back as that text, cut
+into chapters by its own list of contents. Formats whose text cannot be
+recovered (mobi, a PDF of scanned pages)
 are kept as artifacts against the novel they name, which at least puts them back
 in the library and on the download list.
 
@@ -25,6 +27,7 @@ or one exported before every chapter was downloaded) are kept, not deleted.
 
 from dataclasses import dataclass, field
 import hashlib
+import html
 import io
 import json
 import logging
@@ -773,6 +776,85 @@ def _read_spine(
 
 
 # --------------------------------------------------------------------------- #
+#                                   PDF                                        #
+# --------------------------------------------------------------------------- #
+
+# a PDF with no list of contents is cut into parts of this many pages
+PDF_PART = 20
+
+
+def _paragraphs(text: str) -> str:
+    """A page's text as paragraphs: a PDF gives the lines as they were printed.
+
+    A blank line ends a paragraph; so does a line that ends a sentence well
+    short of the page's width. A word hyphenated across lines is joined.
+    """
+    lines = [line.strip() for line in text.splitlines()]
+    width = max((len(line) for line in lines), default=0)
+    paragraphs: List[str] = []
+    current = ""
+    for line in lines:
+        if line:
+            current = current[:-1] + line if current.endswith("-") else f"{current} {line}".strip()
+        if current and (not line or (len(line) < width * 0.7 and line[-1] in '.!?"”’')):
+            paragraphs.append(current)
+            current = ""
+    if current:
+        paragraphs.append(current)
+    return "".join(f"<p>{html.escape(paragraph)}</p>" for paragraph in paragraphs)
+
+
+def parse_pdf(data: Payload, member: str) -> Optional[ParsedBook]:
+    """The text of a PDF as chapters, or None when it has none to read (scanned pages).
+
+    Chapters are the entries of the PDF's own list of contents; one without a
+    list is cut every ``PDF_PART`` pages.
+
+    shortcut: text only, in the order the PDF stores it. Pictures, tables and
+    multi-column pages are not laid out; render pages as images if that matters.
+    """
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(data if isinstance(data, Path) else io.BytesIO(data))
+        if reader.is_encrypted and not reader.decrypt(""):
+            return None
+        pages = [_paragraphs(page.extract_text() or "") for page in reader.pages]
+        about = reader.metadata
+        starts: Dict[int, str] = {}
+        for entry in reader.outline:
+            if not isinstance(entry, list):  # a list is the entries under the one before
+                number = reader.get_destination_page_number(entry)
+                if number is not None and number >= 0:
+                    starts.setdefault(number, str(entry.title or "").strip())
+    except Exception as error:
+        logger.info(f"Could not read {member} as a PDF: {error}")
+        return None
+    if sum(len(page) for page in pages) < 200:
+        return None
+
+    if len(starts) < 2:
+        starts = {
+            first: f"Pages {first + 1}–{min(first + PDF_PART, len(pages))}"
+            for first in range(0, len(pages), PDF_PART)
+        }
+    elif 0 not in starts:
+        starts[0] = "Front matter"
+    book = ParsedBook(title=str((about and about.title) or "").strip() or _title_of(member))
+    book.authors = str((about and about.author) or "").strip() or None
+    book.tags = ["Book"]
+    cuts = sorted(starts)
+    for first, last in zip(cuts, cuts[1:] + [len(pages)]):
+        body = "".join(pages[first:last])
+        if body:
+            serial = len(book.chapters) + 1
+            book.chapters.append(
+                ParsedChapter(serial=serial, title=starts[first] or f"Part {serial}", body=body)
+            )
+    return book
+
+
+# --------------------------------------------------------------------------- #
 #                                   CBZ                                        #
 # --------------------------------------------------------------------------- #
 
@@ -1277,6 +1359,8 @@ def import_book(
         book = parse_json_archive(data)
     elif fmt == OutputFormat.cbz:
         book = parse_cbz(data, member)
+    elif fmt == OutputFormat.pdf:
+        book = parse_pdf(data, member)  # None for scanned pages: kept as a file, as before
 
     if book is None and fmt in (OutputFormat.epub, OutputFormat.json, OutputFormat.cbz):
         # A format that is read, and this file could not be (cut short, no
@@ -1290,6 +1374,9 @@ def import_book(
         book = ParsedBook(title=_title_of(member))
 
     novel, created = _upsert_novel(book, member)
+    if fmt == OutputFormat.pdf and not created and novel.chapter_count:
+        # a PDF of a title that is here with its chapters: those are the better copy
+        book.chapters = []
 
     if book.cover:
         try:

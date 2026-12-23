@@ -9,7 +9,7 @@ import zipfile
 
 from bs4 import BeautifulSoup
 
-from lncrawl.services.importer import parse_epub
+from lncrawl.services.importer import _paragraphs, parse_epub, parse_pdf
 
 SOURCES = Path(__file__).resolve().parents[1] / "sources" / "en"
 
@@ -88,6 +88,73 @@ class BookTests(unittest.TestCase):
         assert theirs is not None and ours is not None
         self.assertEqual(theirs.tags, ["Book", "Fiction"])
         self.assertEqual(ours.tags, ["Fiction"])
+
+    def test_a_pdf_with_text_is_read_by_its_list_of_contents(self) -> None:
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+        writer = PdfWriter()
+        font = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            }
+        )
+        for number in range(4):
+            page = writer.add_blank_page(width=612, height=792)
+            text = DecodedStreamObject()
+            line = f"Page {number + 1}. " + "It was a dark and stormy night. " * 3
+            text.set_data(f"BT /F1 12 Tf 72 720 Td ({line}) Tj ET".encode())
+            page[NameObject("/Contents")] = writer._add_object(text)
+            page[NameObject("/Resources")] = DictionaryObject(
+                {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+            )
+        writer.add_metadata({"/Title": "Night", "/Author": "A. Writer"})
+        blank = BytesIO()
+        writer.write(blank)
+        book = parse_pdf(blank.getvalue(), "night.pdf")  # no list: cut by pages
+        assert book is not None
+        self.assertEqual((book.title, book.authors, book.tags), ("Night", "A. Writer", ["Book"]))
+        self.assertEqual([c.title for c in book.chapters], ["Pages 1–4"])
+
+        writer.add_outline_item("One", 1)
+        writer.add_outline_item("Two", 3)
+        listed = BytesIO()
+        writer.write(listed)
+        book = parse_pdf(listed.getvalue(), "night.pdf")
+        assert book is not None
+        self.assertEqual([c.title for c in book.chapters], ["Front matter", "One", "Two"])
+        self.assertIn("Page 2.", book.chapters[1].body)
+        self.assertIn("Page 3.", book.chapters[1].body)
+        self.assertNotIn("Page 4.", book.chapters[1].body)
+
+    def test_a_pdf_with_nothing_to_read_is_left_a_file(self) -> None:
+        from pypdf import PdfWriter
+
+        writer = PdfWriter()
+        writer.add_blank_page(width=612, height=792)  # a scan: a picture, no text
+        scanned = BytesIO()
+        writer.write(scanned)
+        self.assertIsNone(parse_pdf(scanned.getvalue(), "scan.pdf"))
+        self.assertIsNone(parse_pdf(b"not a pdf", "broken.pdf"))
+
+    def test_printed_lines_are_put_back_into_paragraphs(self) -> None:
+        text = (
+            "It was a dark and stormy night and the rain fell in tor-\n"
+            "rents, except at occasional intervals when it was checked\n"
+            "by a gust of wind.\n"
+            "The second paragraph begins here and runs on for a while.\n"
+            "\n"
+            "A <third> one."
+        )
+        self.assertEqual(
+            _paragraphs(text),
+            "<p>It was a dark and stormy night and the rain fell in torrents, except at "
+            "occasional intervals when it was checked by a gust of wind.</p>"
+            "<p>The second paragraph begins here and runs on for a while.</p>"
+            "<p>A &lt;third&gt; one.</p>",
+        )
 
 
 if __name__ == "__main__":
