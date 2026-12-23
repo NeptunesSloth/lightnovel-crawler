@@ -719,12 +719,13 @@ def browse_sites(user: User = Security(ensure_admin)) -> List[Dict[str, Any]]:
 def browse_popular(
     site: str = Query(description="The site's domain"),
     page: int = Query(default=1, ge=1, le=500),
+    kind: str = Query(default="", description="Only this kind, where the site sorts by it"),
     user: User = Security(ensure_admin),
 ) -> List[Dict[str, Any]]:
     from ...services import browse
 
     try:
-        return browse.popular(user.id, site, page)
+        return browse.popular(user.id, site, page, kind)
     except ValueError as error:
         raise ServerError(400, str(error)) from error
 

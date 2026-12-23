@@ -26,7 +26,12 @@ class WeebCentralCrawler(LegacyCrawler):
     can_rank = True
     can_browse = True
     browse_label = "most popular"
+    browse_kinds = ["Manga", "Manhwa", "Manhua"]
     base_url = ["https://weebcentral.com/"]
+
+    def _only(self) -> str:
+        """The site's own filter for the kind the lists are narrowed to."""
+        return f"&included_type={self.only_kind}" if self.only_kind in self.browse_kinds else ""
 
     def popular(self):
         """Every series, most popular first, from the site's own search sorted that way."""
@@ -36,6 +41,7 @@ class WeebCentralCrawler(LegacyCrawler):
                 "https://weebcentral.com/search/data?limit=32&offset=%d&sort=Popularity"
                 "&order=Descending&official=Any&anime=Any&adult=Any&display_mode=Full+Display"
                 % offset
+                + self._only()
             )
             fresh = []
             for a in soup.select("a[href*='/series/']"):
@@ -55,6 +61,7 @@ class WeebCentralCrawler(LegacyCrawler):
             "https://weebcentral.com/search/data?limit=32&offset=%d&sort=Popularity"
             "&order=Descending&official=Any&anime=Any&adult=Any&display_mode=Full+Display"
             % ((max(1, int(page)) - 1) * 32)
+            + self._only()
         )
         found, seen = [], set()
         for a in soup.select("a[href*='/series/']"):

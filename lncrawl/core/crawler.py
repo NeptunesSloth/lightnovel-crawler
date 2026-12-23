@@ -110,6 +110,10 @@ class Crawler(ABC):
     can_browse = False
     # what that list is, in a few words ("all-time popular", "popular today")
     browse_label = "popular"
+    # the kinds `popular` and `browse` can be narrowed to, as the site names them
+    # ("Manga", "Manhwa", "Manhua"), and the one they are narrowed to now ("": all)
+    browse_kinds: List[str] = []
+    only_kind = ""
 
     chapters_per_volume = 100
     auto_generate_cover = True

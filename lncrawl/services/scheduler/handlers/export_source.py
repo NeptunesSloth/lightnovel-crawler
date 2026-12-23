@@ -731,6 +731,15 @@ class ExportSourceHandler(BaseHandler):
         rather than giving up; otherwise that is a clear failure.
         """
         until_done = bool(self.job.extra.get("until_done"))
+        only_kind = str(self.job.extra.get("only_kind") or "")
+        if only_kind:
+            # one kind of the site (its manhwa): only its own list is sorted by
+            # kind. A search finds every kind, so nothing falls back to it.
+            crawler.only_kind = only_kind
+            try:
+                return self._discover_ranked(crawler, domain, budget)
+            finally:
+                crawler.only_kind = ""
         if self.job.extra.get("most_popular_first", True) and getattr(crawler, "can_rank", False):
             ranked, capped = self._discover_ranked(crawler, domain, budget)
             if ranked:

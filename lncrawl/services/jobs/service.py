@@ -828,6 +828,7 @@ class JobService:
         update_only: bool = False,
         use_sitemap: bool = True,
         most_popular_first: bool = True,
+        only_kind: str = "",
         urls: Optional[List[str]] = None,
         parent_id: Optional[str] = None,
         depends_on: Optional[str] = None,
@@ -862,6 +863,13 @@ class JobService:
         data["update_only"] = bool(update_only)
         data["use_sitemap"] = bool(use_sitemap)
         data["most_popular_first"] = bool(most_popular_first)
+        if only_kind and not urls:
+            from .. import browse
+
+            try:
+                data["only_kind"] = browse.kind_of(ctx.sources.get_crawler(domain), only_kind)
+            except ValueError as error:
+                raise ServerErrors.invalid_input.with_extra(str(error)) from error
         data["parallel_novels"] = max(1, min(4, int(parallel_novels)))
         data["until_done"] = bool(until_done)
         data["library_only"] = bool(library_only)

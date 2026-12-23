@@ -164,6 +164,11 @@ class ExportSourceRequest(BaseModel):
         description="On a site that ranks its novels (NovelFire, MangaDex, Weeb Central), "
         "find them from its ranking and download them in that order, the most popular first",
     )
+    only_kind: str = Field(
+        default="",
+        description="Only this kind of a site that sorts its series by kind "
+        "(Weeb Central: Manga, Manhwa or Manhua); empty for all of them",
+    )
     use_sitemap: bool = Field(
         default=True,
         description="Enumerate the catalogue from the site's sitemap as well as its search; "

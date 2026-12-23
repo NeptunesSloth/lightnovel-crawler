@@ -574,6 +574,10 @@ _TOOLS_HTML = """<!DOCTYPE html>
         <input id="exp-autotune" type="checkbox" checked />
         <label for="exp-autotune" style="margin:0">Auto-tune rate — slow down when blocked, speed up when clear</label>
       </div>
+      <div class="row">
+        <label for="exp-only" style="margin:0 8px 0 0">Only one kind — on Weeb Central, which sorts its series by kind</label>
+        <select id="exp-only"><option value="">Every kind</option><option value="Manga">Only manga</option><option value="Manhwa">Only manhwa</option><option value="Manhua">Only manhua</option></select>
+      </div>
       <div class="row checkbox">
         <input id="exp-popular" type="checkbox" checked />
         <label for="exp-popular" style="margin:0">Most popular first — on sites that rank their novels (NovelFire, MangaDex, Weeb Central), download them in the site's ranking order, #1 first; a limit of 100 is then the top 100</label>
@@ -612,6 +616,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     </div>
     <div class="pick-bar">
       <select id="pick-site" style="min-width:210px" aria-label="Site"><option value="">Sign in to see the sites</option></select>
+      <select id="pick-only" class="hidden" aria-label="Only this kind"></select>
       <input id="pick-q" type="text" placeholder="Search a title, or browse what is popular below" style="flex:1;min-width:180px" />
       <button id="pick-search">Search</button>
     </div>
@@ -1906,6 +1911,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     body.update_only = document.getElementById("exp-update").checked;
     body.use_sitemap = document.getElementById("exp-sitemap").checked;
     body.most_popular_first = document.getElementById("exp-popular").checked;
+    body.only_kind = document.getElementById("exp-only").value;
     body.parallel_novels = parseInt(document.getElementById("exp-lanes").value, 10) || 2;
     // a roomier drive: the ZIP is written there only, not also to the Desktop
     var saveDir = document.getElementById("exp-savedir").value.trim();
@@ -3613,6 +3619,15 @@ _TOOLS_HTML = """<!DOCTYPE html>
     var site = document.getElementById("pick-site").value;
     var info = (pick.sites || []).filter(function (s) { return s.domain === site; })[0];
     var box = document.getElementById("pick-results"), btn = document.getElementById("pick-more-btn");
+    // a site that sorts its series by kind (Weeb Central: manga, manhwa, manhua) offers them
+    var only = document.getElementById("pick-only"), kinds = (info && info.kinds) || [];
+    if (only.dataset.site !== site) {
+      only.dataset.site = site; only.innerHTML = "";
+      [""].concat(kinds).forEach(function (k) {
+        var o = document.createElement("option"); o.value = k; o.textContent = k ? "Only " + k.toLowerCase() : "Every kind"; only.appendChild(o);
+      });
+      only.classList.toggle("hidden", !kinds.length);
+    }
     var asked = ++pick.req;  // whatever was loading before is stale now, list or not
     if (!more) { pick.page = 0; box.innerHTML = ""; document.getElementById("pick-detail").classList.add("hidden"); }
     btn.classList.add("hidden");
@@ -3624,7 +3639,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     pick.page = (pick.page || 0) + 1;
     var page = pick.page;
     pickNote((page === 1 ? "Loading what is popular on " : "Loading more from ") + site + "…");
-    api("/admin/browse/popular?site=" + encodeURIComponent(site) + "&page=" + page).then(function (found) {
+    api("/admin/browse/popular?site=" + encodeURIComponent(site) + "&page=" + page + "&kind=" + encodeURIComponent(only.value)).then(function (found) {
       if (pick.req !== asked) return;  // a search or another site came after: this answer is stale
       found.forEach(function (item) { box.appendChild(pickCard(item, site)); });
       var shown = box.querySelectorAll(".pick-card").length;
@@ -3746,6 +3761,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
     document.getElementById("pick-q").value = "";
     pickPopular(false);
   });
+  document.getElementById("pick-only").addEventListener("change", function () { pickPopular(false); });
   document.getElementById("pick-more-btn").addEventListener("click", function () { pickPopular(true); });
   document.getElementById("pick-q").addEventListener("keydown", function (e) { if (e.key === "Enter") pickSearch(); });
   document.getElementById("pick-all").addEventListener("click", function () { pickTick(function () { return true; }); });

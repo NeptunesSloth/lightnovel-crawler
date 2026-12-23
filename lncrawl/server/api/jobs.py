@@ -455,6 +455,7 @@ def export_source(
         update_only=body.update_only,
         use_sitemap=body.use_sitemap,
         most_popular_first=body.most_popular_first,
+        only_kind=body.only_kind,
         parallel_novels=body.parallel_novels,
         until_done=body.until_done,
         library_only=body.library_only,
