@@ -42,6 +42,13 @@ THEME_CSS = """
   .home-now .meter i { display: block; height: 100%; background: var(--lamp); border-radius: 3px; }
   .home-now button { margin: 0 10px 0 0; padding: 11px 20px; border-radius: 8px; font-weight: 700; }
   .home-now button.ghost { background: rgba(255,255,255,.14); color: #fff; font-weight: 600; }
+  /* a billboard, as the apps for films open on: one title, wide, with what it is about */
+  .wrap:has(#view-library:not(.hidden)) { max-width: 1680px; }
+  .home-hero { min-height: 420px; }
+  .home-hero.solo { grid-template-columns: 1fr; }
+  .home-now::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(16,17,20,.72), rgba(16,17,20,.15) 70%), linear-gradient(0deg, rgba(16,17,20,.7), transparent 45%); }
+  .home-now > img.big, .home-now > div:last-child { z-index: 1; }
+  .home-now .about { color: rgba(255,255,255,.84); max-width: 62ch; margin: 0 0 18px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .home-next { padding: 20px 22px; min-width: 0; }
   .home-next h3 { margin: 0 0 10px; font-size: 14px; color: var(--dim); font-weight: 600; }
   .home-mini { display: flex; gap: 14px; align-items: center; padding: 8px; border-radius: 10px; cursor: pointer; }
@@ -78,7 +85,12 @@ THEME_CSS = """
   .home-item .art { position: relative; }
   .home-item img, .home-mini img, .home-now img.big, #view-novel #novel-cover { border: 0; outline: 0; }
   .home-item img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; display: block; border-radius: 7px; background: linear-gradient(160deg, var(--raised), var(--panel)); box-shadow: 0 8px 22px -10px rgba(0,0,0,.8); transition: transform .15s ease; }
-  .home-item:hover img { transform: translateY(-3px); }
+  /* a cover comes forward under the pointer; the strip leaves it room to */
+  .home-strip { padding: 14px 0; margin-top: -14px; }
+  .home-item:first-child { transform-origin: left center; }
+  .home-item { transition: transform .18s ease; }
+  .home-item:hover, .home-item:focus-visible { transform: scale(1.06); z-index: 2; }
+  @media (min-width: 1300px) { .home-item { flex-basis: 196px; width: 196px; } .home-now h2 { font-size: 44px; } .home-now img.big { width: 190px; } }
   .home-item em { position: absolute; left: 8px; top: 8px; background: var(--lamp); color: var(--lamp-ink); font-style: normal; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
   .home-item .bar { height: 3px; background: var(--line); border-radius: 2px; margin-top: 7px; }
   .home-item .bar i { display: block; height: 100%; background: var(--lamp); border-radius: 2px; }
@@ -139,7 +151,7 @@ THEME_CSS = """
     .home-kinds button { flex: none; padding: 10px 10px 12px; }
     #novel-banner { height: 150px; } #view-novel #novel-cover { width: 120px; margin: -70px 16px 10px 8px; } #view-novel #novel-title { font-size: 24px; }
   }
-  @media (prefers-reduced-motion: reduce) { .home-item img { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .home-item, .home-item img { transition: none; } .home-item:hover { transform: none; } }
 """
 
 DOWNLOADS_CSS = """

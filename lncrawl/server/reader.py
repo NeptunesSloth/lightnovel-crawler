@@ -1758,8 +1758,11 @@ _READER_HTML = """<!DOCTYPE html>
 
     if (home) {
       var reading = homeReading(all);
+      // nothing in progress: the newest title is featured, so home always opens on one
+      var featured = !reading.length && all.length;
+      if (featured) reading = [{ n: all.slice().sort(function (a, b) { return (b.created_at || 0) - (a.created_at || 0); })[0], pe: {} }];
       if (reading.length) {
-        var hero = document.createElement("div"); hero.className = "home-hero";
+        var hero = document.createElement("div"); hero.className = "home-hero" + (featured ? " solo" : "");
         var r0 = reading[0], n0 = r0.n;
         var now = document.createElement("div"); now.className = "home-now";
         var wash = document.createElement("div"); wash.className = "wash"; now.appendChild(wash);
@@ -1768,7 +1771,7 @@ _READER_HTML = """<!DOCTYPE html>
         if (n0.cover_available) loadCover(big, n0.id);
         now.appendChild(big);
         var txt = document.createElement("div");
-        var kick = document.createElement("div"); kick.className = "kicker"; kick.textContent = "Pick up where you left off";
+        var kick = document.createElement("div"); kick.className = "kicker"; kick.textContent = featured ? "New in your library" : "Pick up where you left off";
         var h = document.createElement("h2"); h.textContent = n0.title || "Untitled";
         var unit = isVideo(n0) ? "Episode " : "Chapter ";
         var where = document.createElement("div"); where.className = "where";
@@ -1777,6 +1780,8 @@ _READER_HTML = """<!DOCTYPE html>
           : KIND_ONE[mediaType(n0)] + (r0.pe.serial ? " · " + unit + r0.pe.serial + (n0.chapter_count ? " of " + n0.chapter_count : "") : "") + (at0 ? " · stopped at " + at0 : ""))
           + (r0.pe.ts ? " · " + timeAgo(r0.pe.ts) : "");
         txt.appendChild(kick); txt.appendChild(h); txt.appendChild(where);
+        var about = (n0.synopsis || "").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+        if (about) { var ap = document.createElement("p"); ap.className = "about"; ap.textContent = about; txt.appendChild(ap); }
         if (watchedPct(n0, r0.pe)) {
           var meter = document.createElement("div"); meter.className = "meter"; var mi = document.createElement("i");
           mi.style.width = watchedPct(n0, r0.pe) + "%"; meter.appendChild(mi); txt.appendChild(meter);
@@ -1784,10 +1789,14 @@ _READER_HTML = """<!DOCTYPE html>
         var resume = document.createElement("button"); resume.className = "primary";
         resume.textContent = isMovie(n0) ? (at0 ? "Resume at " + clock(r0.pe.t) : "Watch the film")
           : "Resume " + unit.toLowerCase() + (r0.pe.serial || "") + (at0 ? " at " + clock(r0.pe.t) : "");
-        resume.addEventListener("click", function () { current = { novel: n0, chapters: [], offset: 0 }; openChapter(r0.pe.id); });
+        if (featured) resume.textContent = isVideo(n0) ? "Start watching" : "Start reading";
+        resume.addEventListener("click", function () {
+          if (featured) return openNovel(n0);
+          current = { novel: n0, chapters: [], offset: 0 }; openChapter(r0.pe.id);
+        });
         var open = document.createElement("button"); open.className = "ghost"; open.textContent = isVideo(n0) ? "Episodes" : "Chapters";
         open.addEventListener("click", function () { openNovel(n0); });
-        txt.appendChild(resume); txt.appendChild(open);
+        txt.appendChild(resume); if (!featured) txt.appendChild(open);
         now.appendChild(txt); hero.appendChild(now);
         var next = document.createElement("div"); next.className = "home-next";
         var nh = document.createElement("h3"); nh.textContent = reading.length > 1 ? "Also in progress" : "Nothing else in progress"; next.appendChild(nh);
@@ -1806,12 +1815,9 @@ _READER_HTML = """<!DOCTYPE html>
           m.addEventListener("click", function () { current = { novel: r.n, chapters: [], offset: 0 }; openChapter(r.pe.id); });
           next.appendChild(m);
         });
-        hero.appendChild(next);
+        if (!featured) hero.appendChild(next);
         box.appendChild(hero);
       }
-      var disk = document.createElement("div"); disk.className = "home-disk"; disk.id = "home-disk";
-      box.appendChild(disk);
-      renderHomeDisk(); homeDiskLoad();
     }
 
     tab("home", "Home", 0);
@@ -1846,6 +1852,10 @@ _READER_HTML = """<!DOCTYPE html>
       items.sort(function (a, b) { return ((posOf(b.id) || {}).ts || b.created_at || 0) - ((posOf(a.id) || {}).ts || a.created_at || 0); });
       homeRow(box, KIND_NAMES[k], items.slice(0, ROW).map(function (n) { return homeItem(n); }), items.length, k);
     });
+    // what is on the drive and still coming: under the rows, which are what home is for
+    var disk = document.createElement("div"); disk.className = "home-disk"; disk.id = "home-disk";
+    box.appendChild(disk);
+    renderHomeDisk(); homeDiskLoad();
   }
   function renderLibraryNow() {
     saveView();
