@@ -95,11 +95,17 @@ class GutenbergCrawler(LegacyCrawler):
             )
         return f"{HOME}/cache/epub/{match.group(1)}/pg{match.group(1)}-images.html"
 
-    def _chapters(self) -> List[Tuple[str, str]]:
-        # one page holds the whole book: it is fetched once for all its chapters
-        if getattr(self, "_book", None) is None:
-            self._book = chapters_of(self.get_soup(self._text_url()))
-        return self._book
+    # The book read last, by its page's address: one page holds all its chapters.
+    # One crawler reads many books, and a chapter is also asked for with no book
+    # read first, so what is wanted is told by the address and nothing else.
+    # Named here, as what read_novel_info adds to a crawler is saved with the novel.
+    _book: Tuple[str, List[Tuple[str, str]]] = ("", [])
+
+    def _chapters(self, address: str) -> List[Tuple[str, str]]:
+        book = self._book
+        if book[0] != address:
+            book = self._book = (address, chapters_of(self.get_soup(address)))
+        return book[1]
 
     def read_novel_info(self) -> None:
         soup = self.get_soup(self.novel_url)
@@ -125,15 +131,16 @@ class GutenbergCrawler(LegacyCrawler):
         self.novel_status = "Completed"
 
         text = self._text_url()
-        for number, (title, _) in enumerate(self._chapters(), start=1):
+        for number, (title, _) in enumerate(self._chapters(text), start=1):
             self.chapters.append(Chapter(id=number, title=title, url=f"{text}#{number}"))
 
     def download_chapter_body(self, chapter: Chapter) -> str:
-        parts = self._chapters()
-        number = int(str(chapter["url"]).split("#")[-1])
+        address, _, place = str(chapter["url"]).partition("#")
+        parts = self._chapters(address)
+        number = int(place)
         if not 1 <= number <= len(parts):
             return ""
         part = BeautifulSoup(parts[number - 1][1], "html.parser")
         for picture in part.select("img[src]"):  # pictures are addressed from the book's page
-            picture["src"] = urljoin(self._text_url(), picture["src"])
+            picture["src"] = urljoin(address, picture["src"])
         return self.cleaner.extract_contents(part)

@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from types import ModuleType
 import unittest
+from unittest.mock import Mock
 import zipfile
 
 from bs4 import BeautifulSoup
@@ -81,6 +82,28 @@ class BookTests(unittest.TestCase):
             [title for title, _ in found], ["Chapter 1", "The Ball at the Crown", "Endnotes"]
         )
         self.assertEqual(found[0][1]["id"], "chapter-1")
+
+    def test_a_chapter_is_read_from_its_own_book(self) -> None:
+        """One crawler reads many books, and chapters of a book it never read itself."""
+
+        def page(address: str) -> BeautifulSoup:
+            book = address.rsplit("/", 1)[0]
+            text = "".join(
+                f'<section id="{n}"><h2>CHAPTER {n}</h2><p>{book} {LONG}</p></section>'
+                for n in "12"
+            )
+            return BeautifulSoup(f"<body>{text}</body>", "html.parser")
+
+        for kind in (gutenberg.GutenbergCrawler, standardebooks.StandardEbooksCrawler):
+            crawler = kind(origin=kind.base_url[0])
+            crawler.get_soup = Mock(side_effect=page)
+            for book in ("one", "two", "one"):
+                address = f"https://books.example/{book}/text"
+                for n in "12":
+                    body = crawler.download_chapter_body({"url": f"{address}#{n}"})
+                    self.assertIn(f"books.example/{book} ", body)
+            self.assertEqual(crawler.get_soup.call_count, 3)  # once a book, not once a chapter
+            self.assertIn("_book", dir(kind))  # else the whole book is saved with the novel
 
     def test_an_ebook_from_elsewhere_goes_on_the_books_shelf(self) -> None:
         theirs = parse_epub(epub("part0001.xhtml"))

@@ -70,6 +70,18 @@ class StandardEbooksCrawler(LegacyCrawler):
     def _text_url(self) -> str:
         return self.novel_url.split("?")[0].split("#")[0].rstrip("/") + "/text/single-page"
 
+    # The book read last, by its page's address: one page holds all its chapters.
+    # One crawler reads many books, and a chapter is also asked for with no book
+    # read first, so what is wanted is told by the address and nothing else.
+    # Named here, as what read_novel_info adds to a crawler is saved with the novel.
+    _book: Tuple[str, Any] = ("", None)
+
+    def _page(self, address: str) -> Any:
+        book = self._book
+        if book[0] != address:
+            book = self._book = (address, self.get_soup(address))
+        return book[1]
+
     def read_novel_info(self) -> None:
         soup = self.get_soup(self.novel_url)
         heading = soup.select_one("h1")
@@ -88,12 +100,10 @@ class StandardEbooksCrawler(LegacyCrawler):
         self.novel_status = "Completed"
 
         text = self._text_url()
-        for number, (title, part) in enumerate(sections_of(self.get_soup(text)), start=1):
+        for number, (title, part) in enumerate(sections_of(self._page(text)), start=1):
             self.chapters.append(Chapter(id=number, title=title, url=f"{text}#{part['id']}"))
 
     def download_chapter_body(self, chapter: Chapter) -> str:
-        # one page holds the whole book: it is fetched once for all its chapters
-        if getattr(self, "_book", None) is None:
-            self._book = self.get_soup(self._text_url())
-        part = self._book.find(id=str(chapter["url"]).split("#")[-1])
+        address, _, place = str(chapter["url"]).partition("#")
+        part = self._page(address).find(id=place)
         return self.cleaner.extract_contents(part) if part else ""
