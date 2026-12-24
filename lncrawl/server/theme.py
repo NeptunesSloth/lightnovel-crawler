@@ -114,7 +114,13 @@ THEME_CSS = """
     border: 0; border-radius: 7px; box-shadow: 0 8px 22px -10px rgba(0,0,0,.8); transition: transform .15s ease;
     background: linear-gradient(160deg, var(--raised), var(--panel));
   }
-  #lib-list.grid .libcard:hover .cover { transform: translateY(-3px); box-shadow: 0 8px 22px -10px rgba(0,0,0,.8); }
+  /* as on home: the whole card comes forward, over its neighbours */
+  #lib-list.grid .libcard { transition: transform .18s ease; }
+  #lib-list.grid .libcard:hover, #lib-list.grid .libcard:focus-visible { transform: scale(1.05); z-index: 2; }
+  #lib-list.grid .libcard:hover .cover { transform: none; box-shadow: 0 16px 34px -12px rgba(0,0,0,.95); }
+  @media (min-width: 1300px) { #lib-list.grid { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); } }
+  .kind-top { border-radius: 14px; min-height: 210px; }
+  .kind-top h2 { font-size: 44px; } .kind-top .where { margin-bottom: 0; }
   #lib-list.grid .libcard h3 {
     font-family: inherit; font-size: 14.5px; font-weight: 600; line-height: 1.3; margin: 9px 0 0;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -155,19 +161,54 @@ THEME_CSS = """
   #view-novel #continue-btn { background: var(--lamp); color: var(--lamp-ink); font-weight: 700; padding: 11px 20px; border-radius: 8px; }
   @media (max-width: 720px) {
     .home-hero { grid-template-columns: 1fr; } .home-now { padding: 20px; gap: 16px; } .home-now img.big { width: 104px; } .home-now h2 { font-size: 24px; }
+    .kind-top { min-height: 130px; } .kind-top h2 { font-size: 30px; }
     .home-item { flex-basis: 128px; width: 128px; }
     .home-kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     .home-kinds button { flex: none; padding: 10px 10px 12px; }
     #novel-banner { height: 240px; margin-bottom: -200px; } #view-novel #novel-cover { width: 120px; margin: 0 16px 10px 10px; } #view-novel #novel-title { font-size: 24px; margin-top: 8px; }
     #view-novel #continue-btn, #view-novel #fav-btn { padding: 9px 12px; margin: 0 6px 8px 0 !important; }
   }
-  @media (prefers-reduced-motion: reduce) { .home-item, .home-item img { transition: none; } .home-item:hover { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .home-item, .home-item img { transition: none; } .home-item:hover { transform: none; } #lib-list.grid .libcard { transition: none; } #lib-list.grid .libcard:hover { transform: none; } }
 """
 
 DOWNLOADS_CSS = """
   body { background: var(--bg); color: var(--text); }
   .card { background: var(--panel); border-color: var(--line); }
   .progress > div, .progress .fill { background: var(--lamp); }
+"""
+
+TOOLS_CSS = """
+  /* Tools opens as the Reader does: each page's name, large, over a wide wash */
+  .shell { overflow-x: clip; }
+  .page { max-width: 1480px; position: relative; padding-top: 72px; z-index: 0; }
+  .page::before {
+    content: ""; position: absolute; top: 0; left: 0; width: 100vw; height: 340px; z-index: -1; pointer-events: none;
+    background: linear-gradient(0deg, var(--bg), rgba(16,17,20,0) 85%), linear-gradient(115deg, #3a2a3f, #2a2230 50%, #1c2a35);
+  }
+  .pane > h2 { font-weight: 700; font-size: 32px; }
+  .pane > h2:first-child { font-size: 44px; line-height: 1.12; color: #fff; margin-bottom: 12px; }
+  .pane > p.hint:first-of-type { color: rgba(255,255,255,.84); }
+  /* forms stay a readable width; the covers use all there is */
+  .pane:not(.pick), .page > .notice, .activity { max-width: 880px; }
+  textarea {
+    width: 100%; padding: 11px 13px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--ink); color: var(--paper); font: inherit; resize: vertical;
+  }
+  textarea::placeholder { color: var(--faint); }
+  .pick-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 26px 18px; }
+  button.pick-card { background: none; border: 0; border-radius: 8px; overflow: visible; transition: transform .18s ease; }
+  button.pick-card:hover, button.pick-card:focus-visible { background: none; transform: scale(1.05); z-index: 2; }
+  button.pick-card .pick-art { border-radius: 7px; overflow: hidden; box-shadow: 0 8px 22px -10px rgba(0,0,0,.8); }
+  .pick-card .pick-name, .pick-card .pick-info { padding-left: 0; padding-right: 0; }
+  .pick-card .pick-more { margin-left: 0; }
+  button.pick-card[aria-pressed="true"] { box-shadow: none; }
+  button.pick-card[aria-pressed="true"] .pick-art { box-shadow: 0 0 0 3px var(--kind); }
+  @media (max-width: 820px) {
+    .page { padding-top: 26px; } .page::before { height: 220px; }
+    .pane > h2 { font-size: 24px; } .pane > h2:first-child { font-size: 30px; }
+    .pick-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 20px 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) { button.pick-card:hover { transform: none; } }
 """
 
 

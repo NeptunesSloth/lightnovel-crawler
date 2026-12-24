@@ -64,6 +64,7 @@ async function clearFilters(page) {
   await A.evaluate(() => window.scrollTo(0, 0));
   check("filters start folded away", await A.isHidden("#lib-filters"));
   check("the bar keeps only sort, filters, layout and More", await A.isHidden("#lib-kind") && await A.isHidden("#lib-auto-btn"));
+  check("the full list opens under its name", /Everything/.test(await A.textContent(".kind-top h2")) && /^76 titles/.test(await A.textContent(".kind-top .where")));
   await A.click("#lib-filters-btn");
   check("the Filters button opens them", await A.isVisible("#lib-filters"));
 

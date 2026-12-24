@@ -13,7 +13,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from .caching import blob_response, text_blob
-from .theme import themed
+from .theme import TOOLS_CSS, themed
 
 router = APIRouter()
 
@@ -4151,6 +4151,6 @@ async def tools_page(request: Request) -> Response:
     info = f"Sunken Library v{ctx.config.app.version} · build {ctx.config.app.build}"
     # Encoded and gzipped once per build info; a revalidating browser gets a 304.
     page = text_blob(
-        themed(_TOOLS_HTML).replace("__BUILD_INFO__", info), "text/html; charset=utf-8"
+        themed(_TOOLS_HTML, TOOLS_CSS).replace("__BUILD_INFO__", info), "text/html; charset=utf-8"
     )
     return blob_response(request, page, {"Cache-Control": "no-cache"})

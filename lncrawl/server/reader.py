@@ -1829,6 +1829,26 @@ _READER_HTML = """<!DOCTYPE html>
       }
     }
 
+    // a kind's own page opens as home does: its name over a wide wash of its newest cover
+    if (!home && (chosen === "all" || KIND_NAMES[chosen])) {
+      var top = document.createElement("div"); top.className = "home-now kind-top";
+      var topWash = document.createElement("div"); topWash.className = "wash"; top.appendChild(topWash);
+      var topText = document.createElement("div");
+      var topName = document.createElement("h2"); topName.textContent = chosen === "all" ? "Everything" : KIND_NAMES[chosen];
+      var topLine = document.createElement("div"); topLine.className = "where";
+      var topCount = chosen === "all" ? all.length : (counts[chosen] || 0);
+      topLine.textContent = topCount.toLocaleString() + (topCount === 1 ? " title" : " titles") + " in your library";
+      topText.appendChild(topName); topText.appendChild(topLine); top.appendChild(topText);
+      var newest = all.filter(function (n) { return n.cover_available && (chosen === "all" || mediaType(n) === chosen); })
+        .sort(function (a, b) { return (b.created_at || 0) - (a.created_at || 0); })[0];
+      if (newest) {
+        var topArt = new Image();
+        topArt.onload = function () { topWash.style.backgroundImage = "url(" + JSON.stringify(topArt.src) + ")"; };
+        fetchCover(topArt, newest.id);  // not on the page itself, so never "in view"
+      }
+      box.appendChild(top);
+    }
+
     tab("home", "Home", 0);
     tab("all", "Everything", all.length);
     ["anime", "movie", "tv", "manga", "manhwa", "manhua", "western", "novel", "book", "music", "audiobook", "podcast"].forEach(function (k) { if (counts[k]) tab(k, KIND_NAMES[k], counts[k]); });
