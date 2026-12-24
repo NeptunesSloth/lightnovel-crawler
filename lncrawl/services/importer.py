@@ -13,7 +13,9 @@ rather than merely on file. A json artifact carries the same thing as data and
 is the most faithful of all. Manga comes back with its pages: the images an
 EPUB's chapters show, and the pages of a CBZ (one chapter per folder, or per
 chapter number in the page names this app writes), are stored as chapter images
-so the Reader can show them. Formats whose text cannot be recovered (pdf, mobi)
+so the Reader can show them. A PDF with text in it comes back as that text, cut
+into chapters by its own list of contents. Formats whose text cannot be
+recovered (mobi, a PDF of scanned pages)
 are kept as artifacts against the novel they name, which at least puts them back
 in the library and on the download list.
 
@@ -23,8 +25,10 @@ a novel already in the library: chapters missing from the ebook (an older copy,
 or one exported before every chapter was downloaded) are kept, not deleted.
 """
 
+from collections import Counter
 from dataclasses import dataclass, field
 import hashlib
+import html
 import io
 import json
 import logging
@@ -96,6 +100,12 @@ _NS = {
     "dc": "http://purl.org/dc/elements/1.1/",
 }
 
+# formats whose title is, or may be, no more than the file's name
+_NAMED_BY_FILE = (OutputFormat.cbz, OutputFormat.pdf)
+# pages of an e-book that are not reading matter, whoever made it
+_RE_NOT_READ = re.compile(
+    r"^(front(_?cover|matter)?|cover(_?page)?|nav|toc)[\W_\d]*\.x?html?$", re.I
+)
 _RE_CHAPTER_FILE = re.compile(r"chapter_(\d+)\.x?html?$", re.I)
 _RE_VOLUME_FILE = re.compile(r"volume_(\d+)\.x?html?$", re.I)
 
@@ -140,6 +150,10 @@ class ParsedBook:
     # image id -> member of the book's own zip that holds it
     images: Dict[str, str] = field(default_factory=dict)
     manga: bool = False
+    # known by what is in it: its title is only a file's name, or what a program wrote
+    by_content: bool = False
+    # its chapters' numbers are their places in the book, not told by the book itself
+    renumbered: bool = False
 
 
 @dataclass
@@ -286,6 +300,7 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
             if any(posixpath.basename(i.filename) == SERIES_FILE for i in infos)
         }
         stats.books = len(members) + len(series)
+        names = Counter(posixpath.basename(m.filename.replace("\\", "/")).lower() for m in members)
         stats.size = sum(info.compress_size for info in members) + sum(
             info.compress_size for infos in series.values() for info in infos
         )
@@ -310,6 +325,9 @@ def _iter_books(source: Payload, name: str, signal: Event, stats: "ImportStats")
             member_fmt = format_of(member)
             if not member_fmt:
                 continue
+            folder = posixpath.basename(posixpath.dirname(info.filename.replace("\\", "/")))
+            if folder and names[member.lower()] > 1 and member_fmt in _NAMED_BY_FILE:
+                member = f"{folder} {member}"  # "Bone/Vol 1.cbz" beside "Akira/Vol 1.cbz"
             # Past the limit only when packed small: a book stored as it is
             # (as this app's own library ZIP stores them) is no bigger than
             # the archive it is in, and a One Piece of 9 GB is a real book.
@@ -632,7 +650,13 @@ def parse_epub(data: Payload) -> Optional[ParsedBook]:
     if not book.title and book.chapters:
         book.title = book.chapters[0].title
     book.manga = _looks_like_manga(book)
+    if (book.manga or book.source_url) and "Book" in book.tags:
+        book.tags.remove("Book")  # a comic, or one this app made after all
     return book if book.title or book.chapters else None
+
+
+def _content_id(title: str, content: str) -> str:
+    return f"{title[:80]} {hashlib.md5(content.encode()).hexdigest()[:12]}"
 
 
 def _image_id(book: ParsedBook, member: str) -> str:
@@ -737,10 +761,12 @@ def _read_spine(
             book.volumes.append((current_volume, title or f"Volume {current_volume}"))
             continue
 
-        if name.lower().startswith("intro"):
+        # this app's own first page; a published book's introduction is a chapter, and
+        # a link in it (its publisher's site) is no address of the book
+        if name.lower().startswith("intro") and 'id="intro"' in markup and "Source:" in markup:
             book.source_url = book.source_url or _source_url(markup)
             continue
-        if name.lower().startswith(("front", "cover", "nav", "toc")):
+        if _RE_NOT_READ.match(name):
             continue
 
         title, body = _chapter_body(markup)
@@ -755,6 +781,9 @@ def _read_spine(
             # not one of ours: number the documents in reading order
             fallback_serial += 1
             serial = fallback_serial
+            # an e-book from elsewhere is a published book: it goes on that shelf
+            if "Book" not in book.tags:
+                book.tags.insert(0, "Book")
 
         book.chapters.append(
             ParsedChapter(
@@ -766,18 +795,121 @@ def _read_spine(
             )
         )
 
+    if book.source_url:
+        return  # made by this app: its numbers are the chapters' own
+    book.renumbered = fallback_serial > 0
+    # "chapter_1" beside a prologue of no number: both were chapter 1, and one was lost
+    if len({chapter.serial for chapter in book.chapters}) < len(book.chapters):
+        book.renumbered = True
+        for serial, chapter in enumerate(book.chapters, start=1):
+            if chapter.title == f"Chapter {chapter.serial}":
+                chapter.title = f"Chapter {serial}"
+            chapter.serial = serial
+
+
+# --------------------------------------------------------------------------- #
+#                                   PDF                                        #
+# --------------------------------------------------------------------------- #
+
+# a PDF with no list of contents is cut into parts of this many pages
+PDF_PART = 20
+
+
+def _paragraphs(text: str) -> str:
+    """A page's text as paragraphs: a PDF gives the lines as they were printed.
+
+    A blank line ends a paragraph; so does a line that ends a sentence well
+    short of the page's width. A word hyphenated across lines is joined.
+    """
+    lines = [line.strip() for line in text.splitlines()]
+    width = max((len(line) for line in lines), default=0)
+    paragraphs: List[str] = []
+    current = ""
+    for line in lines:
+        if line:
+            current = current[:-1] + line if current.endswith("-") else f"{current} {line}".strip()
+        if current and (not line or (len(line) < width * 0.7 and line[-1] in '.!?"”’')):
+            paragraphs.append(current)
+            current = ""
+    if current:
+        paragraphs.append(current)
+    return "".join(f"<p>{html.escape(paragraph)}</p>" for paragraph in paragraphs)
+
+
+def parse_pdf(data: Payload, member: str) -> Optional[ParsedBook]:
+    """The text of a PDF as chapters, or None when it has none to read (scanned pages).
+
+    Chapters are the entries of the PDF's own list of contents; one without a
+    list is cut every ``PDF_PART`` pages.
+
+    shortcut: text only, in the order the PDF stores it. Pictures, tables and
+    multi-column pages are not laid out; render pages as images if that matters.
+    """
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(data if isinstance(data, Path) else io.BytesIO(data))
+        if reader.is_encrypted and not reader.decrypt(""):
+            return None
+        # some fonts give half a character, which nothing can store
+        pages = [
+            _paragraphs((page.extract_text() or "").encode("utf-8", "replace").decode())
+            for page in reader.pages
+        ]
+        about = reader.metadata
+        starts: Dict[int, str] = {}
+        for entry in reader.outline:
+            if not isinstance(entry, list):  # a list is the entries under the one before
+                number = reader.get_destination_page_number(entry)
+                if number is not None and number >= 0:
+                    starts.setdefault(number, str(entry.title or "").strip())
+    except Exception as error:
+        logger.info(f"Could not read {member} as a PDF: {error}")
+        return None
+    if sum(len(page) for page in pages) < 200:
+        return None
+
+    if len(starts) < 2:
+        starts = {
+            first: f"Pages {first + 1}–{min(first + PDF_PART, len(pages))}"
+            for first in range(0, len(pages), PDF_PART)
+        }
+    elif 0 not in starts:
+        starts[0] = "Front matter"
+    name = str((about and about.title) or "").strip()
+    if re.match(r"(untitled|microsoft \w+ - |document\d*$)", name, re.I):
+        name = ""  # what the program that made it wrote, not a title
+    book = ParsedBook(title=name or _title_of(member))
+    # two PDFs may share a title, and the second was lost in the first
+    book.by_content = True
+    book.identifier = _content_id(book.title, "".join(pages))
+    book.authors = str((about and about.author) or "").strip() or None
+    book.tags = ["Book"]
+    cuts = sorted(starts)
+    for first, last in zip(cuts, cuts[1:] + [len(pages)]):
+        body = "".join(pages[first:last])
+        if body:
+            serial = len(book.chapters) + 1
+            book.chapters.append(
+                ParsedChapter(serial=serial, title=starts[first] or f"Part {serial}", body=body)
+            )
+    return book
+
 
 # --------------------------------------------------------------------------- #
 #                                   CBZ                                        #
 # --------------------------------------------------------------------------- #
 
 
-def parse_cbz(data: Payload, member: str) -> Optional[ParsedBook]:
+def parse_cbz(data: Payload, member: str, by_content: bool = False) -> Optional[ParsedBook]:
     """Rebuild a comic archive as chapters of page images.
 
     Ours names each page `<chapter>_<page>.jpg`, so the chapters come back by
     number. Anything else is read the way comic readers do: pages in name
     order, one chapter per folder (or a single chapter when there are none).
+
+    ``by_content``: one from elsewhere, which says no more than its file's name,
+    is known by the pages it holds ("Vol 1.cbz" is many a comic).
     """
     try:
         zf = _open_zip(data)
@@ -803,6 +935,7 @@ def parse_cbz(data: Payload, member: str) -> Optional[ParsedBook]:
         if "cover" in posixpath.basename(pages[0]).lower():
             book.cover = _safe_read(zf, pages[0])
             pages = pages[1:]
+        held = [(info.filename, info.CRC, info.file_size) for info in zf.infolist()]
         # what an archive made by this app says about itself (see binder/cbz.py)
         about: Dict[str, Any] = {}
         try:
@@ -827,6 +960,9 @@ def parse_cbz(data: Payload, member: str) -> Optional[ParsedBook]:
     filed: Dict[str, Any] = pages_said if isinstance(pages_said, dict) else {}
 
     ours = all(_RE_CBZ_PAGE.match(posixpath.basename(p)) for p in pages)
+    if by_content and not ours and not about:
+        book.by_content = True
+        book.identifier = _content_id(book.title, repr(held))
     groups: Dict[str, List[str]] = {}
     for page in pages:
         if ours:
@@ -928,6 +1064,22 @@ def _placeholder_url(book: ParsedBook, member: str) -> str:
     return f"https://{IMPORTED_HOST}/{slug.lower() or 'novel'}"
 
 
+def _filed_by_title(title: str, member: str, data: Payload, fmt: OutputFormat) -> Optional[Novel]:
+    """The entry this very file made when books were known by their title alone."""
+    novel = ctx.novels.find_by_url(_placeholder_url(ParsedBook(title=title), member))
+    if novel is None:
+        return None
+    with ctx.db.session() as sess:
+        held = sess.exec(
+            sq.select(Artifact.id)
+            .where(sq.col(Artifact.novel_id) == novel.id)
+            .where(sq.col(Artifact.format) == fmt)
+            .where(sq.col(Artifact.file_name) == member)
+            .where(sq.col(Artifact.file_size) == _payload_size(data))
+        ).first()
+    return novel if held else None
+
+
 def _named_like(member: str, serials: Optional[Set[int]] = None) -> Optional[Novel]:
     """The one novel in the library whose e-book would be named like ``member``.
 
@@ -968,7 +1120,7 @@ def _named_like(member: str, serials: Optional[Set[int]] = None) -> Optional[Nov
 def _upsert_novel(book: ParsedBook, member: str) -> Tuple[Novel, bool]:
     url = book.source_url or _placeholder_url(book, member)
     novel = None
-    if not book.source_url and book.manga:
+    if not book.source_url and book.manga and not book.by_content:
         novel = _named_like(member, {chapter.serial for chapter in book.chapters})
         if novel is not None:
             url = novel.url
@@ -1272,6 +1424,16 @@ def import_book(
         book = parse_json_archive(data)
     elif fmt == OutputFormat.cbz:
         book = parse_cbz(data, member)
+        if book and not book.source_url:
+            if not _filed_by_title(book.title, member, data, fmt):
+                book = parse_cbz(data, member, by_content=True)
+    elif fmt == OutputFormat.pdf:
+        book = parse_pdf(data, member)  # None for scanned pages: kept as a file, as before
+        for title in (book.title, _title_of(member)) if book else ():
+            filed = _filed_by_title(title, member, data, fmt)
+            if book and filed:
+                book.source_url = filed.url
+                break
 
     if book is None and fmt in (OutputFormat.epub, OutputFormat.json, OutputFormat.cbz):
         # A format that is read, and this file could not be (cut short, no
@@ -1285,8 +1447,11 @@ def import_book(
         book = ParsedBook(title=_title_of(member))
 
     novel, created = _upsert_novel(book, member)
+    if fmt == OutputFormat.pdf and not created and novel.chapter_count:
+        # a PDF of a title that is here with its chapters: those are the better copy
+        book.chapters = []
 
-    if book.cover:
+    if book.cover and not novel_fix.has_own_cover(novel):  # one picked by hand is never replaced
         try:
             ctx.files.save(novel.cover_file, book.cover)
         except Exception as e:
@@ -1297,6 +1462,11 @@ def import_book(
 
     if book.volumes or book.chapters:
         rows = _sync_structure(novel, book, created)
+        if book.renumbered and novel.domain == IMPORTED_HOST:
+            # added before, its places may have been counted another way: each text is
+            # stored again, or it would stand under another chapter's title
+            for row in rows.values():
+                row.is_done = False
         stats.chapters += _write_chapters(novel, book, rows, signal)
         if book.images:
             _write_images(novel, book, data, rows, signal)
@@ -1367,7 +1537,7 @@ def import_series(member: str, series: SeriesInZip, stats: ImportStats, signal: 
         return
 
     novel, created = _upsert_novel(book, member)
-    if "cover.jpg" in by_name:
+    if "cover.jpg" in by_name and not novel_fix.has_own_cover(novel):
         try:
             ctx.files.save(novel.cover_file, series.archive.read(by_name["cover.jpg"]))
         except Exception as e:

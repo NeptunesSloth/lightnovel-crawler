@@ -1,3 +1,4 @@
+from threading import Lock
 from typing import Optional
 
 import sqlmodel as sa
@@ -5,6 +6,10 @@ import sqlmodel as sa
 from ..enums import UserRole, UserTier
 from ..utils.crypto_tools import generate_token
 from ._base import BaseTable
+
+# held while a user's ``extra`` is read, changed and saved: it is one document, so of
+# two changes made at once (KOReader's place and the Reader's) the first was lost
+EXTRA_LOCK = Lock()
 
 
 class User(BaseTable, table=True):

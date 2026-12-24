@@ -71,6 +71,7 @@ def sites() -> List[Dict[str, Any]]:
                 "ranks": bool(getattr(crawler, "can_rank", False)),
                 "browses": bool(getattr(crawler, "can_browse", False)),
                 "list": str(getattr(crawler, "browse_label", "popular")),
+                "kinds": list(getattr(crawler, "browse_kinds", [])),
             }
         )
     found.sort(key=lambda site: (KINDS.index(site["kind"]), site["domain"]))
@@ -91,7 +92,21 @@ def _have(url: str) -> Optional[Dict[str, Any]]:
     return {"id": novel.id, "downloaded": sorted(done)}
 
 
-def popular(user_id: str, site: str, page: int = 1) -> List[Dict[str, Any]]:
+def kind_of(crawler: Any, kind: str) -> str:
+    """``kind`` as the site names it ("manhwa" -> "Manhwa"); refused if the site has no such list."""
+    if not kind:
+        return ""
+    kinds = {str(name).lower(): str(name) for name in getattr(crawler, "browse_kinds", [])}
+    if kind.lower() not in kinds:
+        can = ", ".join(kinds.values())
+        raise ValueError(
+            f"This site's list cannot be narrowed to {kind}"
+            + (f": choose from {can}" if can else "")
+        )
+    return kinds[kind.lower()]
+
+
+def popular(user_id: str, site: str, page: int = 1, kind: str = "") -> List[Dict[str, Any]]:
     """A page of what is popular on the site, marked where it is in the library already."""
     domain = ctx.sources.get_domain(site if "://" in site else f"https://{site}/")
     source = ctx.sources.get_source(domain)
@@ -99,6 +114,7 @@ def popular(user_id: str, site: str, page: int = 1) -> List[Dict[str, Any]]:
         with ctx.crawler.prepare_crawler(user_id, source.url) as crawler:
             if not getattr(crawler, "can_browse", False):
                 raise ValueError(f"{domain} has no list of what is popular: search it by title")
+            crawler.only_kind = kind_of(crawler, kind)
             items = crawler.browse(max(1, int(page)))
     found: List[Dict[str, Any]] = []
     for item in items:

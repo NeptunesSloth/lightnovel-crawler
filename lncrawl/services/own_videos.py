@@ -26,7 +26,7 @@ import sqlmodel as sq
 from ..context import ctx
 from ..dao import Chapter
 from ..exceptions import AbortedException
-from ..utils.file_tools import atomic_write, natural_key, safe_filename
+from ..utils.file_tools import atomic_write, link_into_place, natural_key, safe_filename
 from . import episode_names, novel_fix, posters
 from .crawler import video_file
 from .importer import (
@@ -602,8 +602,35 @@ def _frame_of(video: Path) -> Optional[bytes]:
     return None
 
 
-def _place(source: Path, target: Path, signal: Event, moved: Callable[[int], None]) -> None:
-    """Have ``source`` in the library as the MP4 ``target``."""
+def _mark(source: Path, target: Path) -> str:
+    """Which file was made into which: a run stopped halfway may have replaced ``target`` since."""
+    both = (source.stat(), target.stat())
+    return " ".join(f"{info.st_size}:{int(info.st_mtime)}" for info in both)
+
+
+def _made_from(source: Path, target: Path, mark: Optional[str], certain: bool) -> bool:
+    """Whether ``target`` is ``source`` put into an MP4 earlier, by the ``mark`` kept then.
+
+    One made before marks were kept is taken for this file's when it was made after the
+    file came here, or every show added again would be converted again; but not when the
+    original is to be deleted (``certain``).
+    """
+    if not target.is_file():
+        return False
+    if mark is not None:
+        return mark == _mark(source, target)
+    info = source.stat()
+    return not certain and target.stat().st_mtime >= max(info.st_mtime, info.st_ctime)
+
+
+def _place(
+    source: Path,
+    target: Path,
+    signal: Event,
+    moved: Callable[[int], None],
+    here: bool = False,
+) -> None:
+    """Have ``source`` in the library as the MP4 ``target``; ``here``: it is already."""
     size = source.stat().st_size
     target.parent.mkdir(parents=True, exist_ok=True)
     as_is = source.suffix.lower() in PLAYS_AS_IS
@@ -611,16 +638,15 @@ def _place(source: Path, target: Path, signal: Event, moved: Callable[[int], Non
         moved(size)
         return  # here already: added before
     if not as_is:
-        if not target.is_file():
+        if not here:
             _into_mp4(source, target, signal)
         moved(size)
         return
-    target.unlink(missing_ok=True)
-    try:
-        os.link(source, target)  # the same drive: the library's name for the same file
-        moved(size)
-    except OSError:
+    # the one there before stays until this one is whole
+    if not link_into_place(source, target):
         _copy(source, target, signal, moved)
+    else:
+        moved(size)
 
 
 def add(
@@ -734,6 +760,7 @@ def _add_title(
     ctx.tags.insert(book.tags)
 
     listed: List[ParsedChapter] = []
+    marks: Dict[str, str] = dict(novel.extra.get("video_from") or {})
     serials = _serials(novel.id, found.episodes, created)
     for episode in found.episodes:
         serial, title = serials[id(episode)]
@@ -753,7 +780,9 @@ def _add_title(
             chapter.volume = episode.season
         listed.append(chapter)
         try:
-            _place(episode.file, target, signal, moved)
+            here = _made_from(episode.file, target, marks.get(str(serial)), delete_originals)
+            _place(episode.file, target, signal, moved, here)
+            marks[str(serial)] = _mark(episode.file, target)
         except AbortedException:
             raise
         except Exception as error:
@@ -795,6 +824,7 @@ def _add_title(
                 logger.warning(f"Could not store the cover for {novel.title}: {error}")
 
     book.chapters = listed
+    novel.extra = {**novel.extra, "video_from": marks}  # saved with the novel just below
     rows = _sync_structure(novel, book, created)
     # the player of an episode added before is written again: its subtitles may be new
     for chapter in listed:

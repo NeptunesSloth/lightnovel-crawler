@@ -237,6 +237,26 @@ _WINDOWS_RESERVED = {
 }
 
 
+def link_into_place(source: Path, target: Path) -> bool:
+    """Make ``target`` a second name of ``source``, replacing what is there; False if it cannot be.
+
+    What was there goes only once the new name exists.
+    """
+    part = target.with_name(f"{target.name}.link")
+    try:
+        part.unlink(missing_ok=True)
+        os.link(source, part)
+        os.replace(part, target)
+        return True
+    except OSError:
+        return False  # another drive, or one that knows no links
+    finally:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def safe_filename(name: str) -> str:
     name = (
         slugify(

@@ -8,6 +8,7 @@ PDF…) are listed: a video has nothing an e-reader can open.
 """
 
 from datetime import datetime, timezone
+import re
 from typing import Dict, List, Optional
 from urllib.parse import quote
 from xml.etree import ElementTree as ET
@@ -40,6 +41,9 @@ MIME: Dict[str, str] = {
     "txt": "text/plain",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
+
+# what no XML may hold, however it is written
+_RE_NOT_XML = re.compile("[^\\t\\n\\r\\x20-\\ud7ff\\ue000-\\ufffd\\U00010000-\\U0010ffff]")
 
 # auto_error: a 401 that names Basic, which is what makes a reader app send the password
 _basic = HTTPBasic(realm="Library")
@@ -143,8 +147,9 @@ def catalog(
             )
             link.set("length", str(book.file_size))
 
-    xml = ET.tostring(feed, encoding="utf-8", xml_declaration=True)
-    return Response(xml, media_type=NAVIGATION)
+    # a stray control character in one synopsis made the whole page unreadable to the app
+    xml = _RE_NOT_XML.sub("", ET.tostring(feed, encoding="unicode"))
+    return Response(f"<?xml version='1.0' encoding='utf-8'?>\n{xml}", media_type=NAVIGATION)
 
 
 @router.get("/search.xml")

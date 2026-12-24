@@ -11,6 +11,7 @@ import sqlmodel as sq
 
 from ..context import ctx
 from ..dao import NotificationItem, User, UserRole, UserTier, UserToken
+from ..dao.user import EXTRA_LOCK
 from ..exceptions import ServerErrors
 from ..server.models import (
     CreateRequest,
@@ -215,7 +216,7 @@ class UserService:
             return user
 
     def update(self, user_id: str, body: UpdateRequest) -> None:
-        with ctx.db.session() as sess:
+        with EXTRA_LOCK, ctx.db.session() as sess:
             user = sess.get(User, user_id)
             if not user:
                 raise ServerErrors.no_such_user
@@ -255,7 +256,7 @@ class UserService:
                 sess.commit()
 
     def set_verified(self, email: str) -> None:
-        with ctx.db.session() as sess:
+        with EXTRA_LOCK, ctx.db.session() as sess:
             user = sess.exec(sq.select(User).where(User.email == email)).first()
             if not user:
                 raise ServerErrors.no_such_user

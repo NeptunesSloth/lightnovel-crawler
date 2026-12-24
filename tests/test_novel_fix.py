@@ -83,6 +83,51 @@ class NovelFixTests(unittest.TestCase):
             novel_fix.fix("n", title="Ben 10 (2005)", kind="tv", find_poster=True)
         fetch.assert_called_once_with("Ben 10 (2005)", True, None)
 
+    def test_a_refresh_during_the_look_up_is_kept(self) -> None:
+        def fetch(*_: object) -> bytes:
+            with sq.Session(self.engine) as session:
+                novel = session.get(Novel, "n")
+                assert novel is not None
+                novel.chapter_count, novel.extra = 12, {"skipped": [3]}
+                session.add(novel)
+                session.commit()
+            return _png()
+
+        with mock.patch("lncrawl.services.posters.fetch", fetch):
+            got = novel_fix.fix("n", find_poster=True)
+        self.assertEqual(got.chapter_count, 12)
+        self.assertEqual(got.extra, {"skipped": [3], "fixed": {"cover": True}})
+
+    def test_a_comic_is_put_on_the_shelf_it_belongs_to(self) -> None:
+        with sq.Session(self.engine) as session:
+            session.add(
+                Novel(
+                    id="m",
+                    title="Solo Leveling",
+                    url="https://e.com/solo",
+                    domain="e.com",
+                    manga=True,
+                    tags=["Manga", "Action", "Anime"],  # read in English: filed as manga
+                )
+            )
+            session.commit()
+        got = novel_fix.fix("m", kind="manhwa")
+        self.assertEqual(got.tags, ["Manhwa", "Action", "Anime"])  # only a comic's kind gives way
+        got.tags = ["Manga", "Action"]  # what its site says again
+        novel_fix.keep_fixes(got)
+        self.assertEqual(got.tags, ["Manhwa", "Action"])
+        with self.assertRaises(ValueError):
+            novel_fix.fix("m", kind="tv")  # a comic is no show
+        with self.assertRaises(ValueError):
+            novel_fix.fix("n", kind="manhua")  # nor a show a comic
+
+    def test_a_book_is_told_from_a_web_novel(self) -> None:
+        with sq.Session(self.engine) as session:
+            session.add(Novel(id="b", title="Emma", url="https://e.com/emma", domain="e.com"))
+            session.commit()
+        self.assertEqual(novel_fix.fix("b", kind="book").tags, ["Book"])
+        self.assertEqual(novel_fix.fix("b", kind="novel").tags, [])
+
     def test_wrong_input_is_refused(self) -> None:
         for kwargs in ({"title": "  "}, {"kind": "novel"}, {"picture": b"not a picture"}):
             with self.assertRaises(ValueError):

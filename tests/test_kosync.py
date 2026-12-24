@@ -12,6 +12,7 @@ import zipfile
 from sqlmodel import Session, SQLModel, create_engine
 
 from lncrawl.dao import Artifact, Chapter, Novel, User
+from lncrawl.dao.user import EXTRA_LOCK
 from lncrawl.enums import OutputFormat
 from lncrawl.server import kosync
 
@@ -68,6 +69,9 @@ class KosyncTests(unittest.TestCase):
             session.add(self.book)
             session.commit()
         self.key = hashlib.md5(kosync.new_key("u").encode()).hexdigest()
+
+    def test_a_place_is_not_saved_over_another_being_saved(self) -> None:
+        kosync._edit("u", lambda section, _: self.assertTrue(EXTRA_LOCK.locked()))
 
     def extra(self) -> dict:
         with Session(self.engine) as session:

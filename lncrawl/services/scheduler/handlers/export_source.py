@@ -731,6 +731,20 @@ class ExportSourceHandler(BaseHandler):
         rather than giving up; otherwise that is a clear failure.
         """
         until_done = bool(self.job.extra.get("until_done"))
+        only_kind = str(self.job.extra.get("only_kind") or "")
+        if only_kind:
+            # one kind of the site (its manhwa): only its own list is sorted by
+            # kind. A search finds every kind, so nothing falls back to it.
+            crawler.only_kind = only_kind
+            waits = list(COOLDOWNS) if until_done else []
+            try:
+                while True:
+                    ranked, capped = self._discover_ranked(crawler, domain, budget)
+                    if ranked or not capped or not waits:
+                        return ranked, capped
+                    self._wait(waits.pop(0), "cooling-down", cool_reason="blocked-discovery")
+            finally:
+                crawler.only_kind = ""
         if self.job.extra.get("most_popular_first", True) and getattr(crawler, "can_rank", False):
             ranked, capped = self._discover_ranked(crawler, domain, budget)
             if ranked:
@@ -811,10 +825,11 @@ class ExportSourceHandler(BaseHandler):
             raise
         except Exception as error:
             ctx.logger.warn(f"Could not read the ranking of {domain}: {error}")
+            capped = True  # cut off part way: this is not all the site has
         if found:
             ctx.logger.info(
                 f"{len(found)} novel(s) on {domain} from its ranking, most popular first"
-                + (" (stopped at the time cap)" if capped else "")
+                + (" (stopped before its end)" if capped else "")
             )
             self._set_extra(
                 phase="downloading",
@@ -823,8 +838,10 @@ class ExportSourceHandler(BaseHandler):
                 ranked_order=True,
             )
             # kept by this job, and noted again once its novels are in the library
-            self._places = {url_key(url): place for place, url in enumerate(found, 1)}
-            _note_places(domain, self._places)
+            # (a place among one kind is not a place on the site)
+            if not self.job.extra.get("only_kind"):
+                self._places = {url_key(url): place for place, url in enumerate(found, 1)}
+                _note_places(domain, self._places)
         return found, capped
 
     def _rank_listed(self, crawler, domain: str, urls: List[str], budget: float) -> List[str]:

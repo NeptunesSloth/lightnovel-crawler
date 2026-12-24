@@ -40,10 +40,15 @@ class FirstPasswordTests(unittest.TestCase):
         security.refuse_default_admin(SimpleNamespace(email="admin"), self.request("192.168.1.20"))
 
     def test_choosing_once(self) -> None:
-        for bad in ("short", "admin", ""):
+        for bad in ("short", "admin", "", "x" * 5000):
             with self.assertRaises(ServerError):
                 first_password.choose(self.request("192.168.1.20"), password=bad)
         self.users.setup_admin.assert_not_called()
+        self.users.setup_admin.side_effect = ValueError("cannot be hashed")
+        with self.assertRaises(ValueError):
+            first_password.choose(self.request("192.168.1.20"), password="a-real-one")
+        self.assertEqual(self.fake.config.app.admin_password, "admin")  # not kept
+        self.users.setup_admin.reset_mock(side_effect=True)
         first_password.choose(self.request("192.168.1.20"), password="a-real-one")
         self.assertEqual(self.fake.config.app.admin_password, "a-real-one")
         self.users.setup_admin.assert_called_once()

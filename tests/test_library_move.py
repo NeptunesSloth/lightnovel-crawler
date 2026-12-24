@@ -236,6 +236,14 @@ class SwitchTests(unittest.TestCase):
         )
         self.assertEqual(resolve(self.old), self.new)  # and every start after it
 
+    def test_what_was_added_while_it_waited_for_a_restart_comes_too(self) -> None:
+        self.copied()
+        late = self.old / "novels" / "late" / "chapters" / "000001.zst"
+        late.parent.mkdir(parents=True)
+        late.write_bytes(b"added since")
+        self.assertEqual(resolve(self.old), self.new)
+        self.assertEqual((self.new / late.relative_to(self.old)).read_bytes(), b"added since")
+
     def test_the_database_is_copied_whole_while_something_still_writes_to_it(self) -> None:
         self.copied()
         writer = sqlite3.connect(self.old / "sqlite.db")

@@ -18,7 +18,8 @@ import threading
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from ..context import ctx
-from ..utils.file_tools import files_in, natural_key, safe_filename
+from ..dao import Novel
+from ..utils.file_tools import files_in, link_into_place, natural_key, safe_filename
 from .hls import ffmpeg
 from .importer import ParsedBook, ParsedChapter, _sync_structure, _upsert_novel, _write_chapters
 
@@ -33,6 +34,7 @@ IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png")
 DEPTH = 6
 
 _RE_NUMBER = re.compile(r"(\d+)")
+_RE_DISC = re.compile(r"(?i)^(?:cd|dis[ck])\s*(\d+)$")
 _RE_META = re.compile(r"^\s{4}(\w+)\s*:\s?(.*)$")
 
 _lock = threading.Lock()
@@ -54,6 +56,7 @@ class Track:
     title: str
     disc: int = 0
     number: int = 0
+    named: bool = False  # by its own tag, not by its file
 
 
 @dataclass
@@ -100,7 +103,8 @@ def plans(path: Path) -> List[Album]:
         album = tags.get("album") or (file.parent.name if path.is_dir() else file.stem)
         artist = tags.get("album_artist") or tags.get("artist") or ""
         # a disc's folder ("CD2") of an album untagged: its album is the folder above
-        if not tags.get("album") and re.match(r"(?i)^(cd|dis[ck])\s*\d+$", file.parent.name):
+        folder = _RE_DISC.match(file.parent.name)
+        if not tags.get("album") and folder:
             album = file.parent.parent.name
         key = (album.casefold(), (tags.get("album_artist") or "").casefold())
         found = albums.setdefault(key, Album(album, artist, file.parent))
@@ -108,8 +112,9 @@ def plans(path: Path) -> List[Album]:
             Track(
                 file=file,
                 title=tags.get("title") or file.stem,
-                disc=_first_number(tags.get("disc", "")),
+                disc=_first_number(tags.get("disc", "")) or (int(folder.group(1)) if folder else 0),
                 number=_first_number(tags.get("track", "")),
+                named=bool(tags.get("title")),
             )
         )
     for album in albums.values():
@@ -134,10 +139,8 @@ def _place(source: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_file() and target.stat().st_size == source.stat().st_size:
         return  # here already: added before
-    target.unlink(missing_ok=True)
-    try:
-        os.link(source, target)  # the same drive: the library's name for the same file
-    except OSError:
+    # the one there before stays until this one is whole
+    if not link_into_place(source, target):
         part = target.with_name(f"{target.name}.part")
         shutil.copyfile(source, part)
         os.replace(part, target)
@@ -145,6 +148,53 @@ def _place(source: Path, target: Path) -> None:
 
 def audio_file(novel_id: str, serial: int, suffix: str) -> str:
     return f"novels/{novel_id}/audio/{serial:06}{suffix.lower()}"
+
+
+def _stored(novel_id: str) -> Dict[int, Path]:
+    """The tracks' files the library has of a title, by their numbers."""
+    folder = ctx.files.resolve(audio_file(novel_id, 0, ".mp3")).parent
+    return {int(f.stem): f for f in folder.glob("*.*") if f.stem.isdigit()}
+
+
+def _serials(novel: Novel, tracks: List[Track], created: bool) -> List[int]:
+    """Each track's number in the library: one added before keeps its own, a new one goes after.
+
+    Known by disc, number and title, not by its place: an album added a disc or a track at a
+    time wrote each over the ones before. Where that says too little (a file with no tags in
+    no disc's folder), or the track was added before this was kept, only the same size is the
+    same track: one too many can be deleted, one written over is gone.
+
+    shortcut: a disc added late goes after the others, not in its place
+    """
+    if created:
+        return list(range(1, len(tracks) + 1))
+    kept: Dict[str, Any] = novel.extra.get("tracks") or {}
+    files = _stored(novel.id)
+    free = {c.serial: c.title for c in ctx.chapters.list(novel_id=novel.id)}
+    last = max(free, default=0)
+    found: List[int] = []
+    for track in tracks:
+        size = track.file.stat().st_size
+        own: Optional[int] = None
+        for serial, title in free.items():
+            known = kept.get(str(serial))
+            if known != _key(track) if known else title != track.title:
+                continue
+            same = serial in files and files[serial].stat().st_size == size
+            if same or (known and (track.named or track.disc)):
+                own = serial
+                break
+        if own is None:
+            last += 1
+            own = last
+        else:
+            del free[own]
+        found.append(own)
+    return found
+
+
+def _key(track: Track) -> List[Any]:
+    return [track.disc, track.number, track.title]
 
 
 def _add_album(exe: str, album: Album, kind: Kind) -> None:
@@ -164,7 +214,9 @@ def _add_album(exe: str, album: Album, kind: Kind) -> None:
         except Exception as error:
             logger.info(f"No cover for {album.title}: {error}")
     ctx.tags.insert(book.tags)
-    for serial, track in enumerate(album.tracks, start=1):
+    kept: Dict[str, Any] = dict(novel.extra.get("tracks") or {})
+    before = _stored(novel.id)
+    for serial, track in zip(_serials(novel, album.tracks, created), album.tracks):
         if _stop.is_set():
             return
         with _lock:
@@ -177,11 +229,20 @@ def _add_album(exe: str, album: Album, kind: Kind) -> None:
             with _lock:
                 _state["failed"] += 1
             continue
+        old = before.get(serial)
+        if old is not None and old.name != Path(name).name:
+            old.unlink(missing_ok=True)  # the same track, as another sort of file
+        kept[str(serial)] = _key(track)
         body = f'<p><audio controls preload="metadata" src="audio/{Path(name).name}"></audio></p>'
         book.chapters.append(ParsedChapter(serial=serial, title=track.title, body=body))
         with _lock:
             _state["files"] += 1
+    novel.extra = {**novel.extra, "tracks": kept}  # saved with the novel just below
     rows = _sync_structure(novel, book, created)
+    for chapter in book.chapters:
+        row = rows.get(chapter.serial)
+        if row is not None and row.is_done:
+            ctx.files.save_text(row.content_file, chapter.body)  # its file may be of another sort
     _write_chapters(novel, book, rows, _stop)
 
 

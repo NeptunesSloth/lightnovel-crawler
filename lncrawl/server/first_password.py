@@ -7,7 +7,7 @@ nothing: the app sends the visitor here to choose one, once. After that this
 page is gone and the new password is the sign-in everywhere.
 """
 
-from typing import Dict
+from typing import Any, Dict
 
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -47,9 +47,9 @@ _PAGE = """<!DOCTYPE html>
     opened from another device. You will sign in as <strong>__EMAIL__</strong> with it.</p>
   <form id="form">
     <label for="password">New password (8 or more characters)</label>
-    <input id="password" type="password" autocomplete="new-password" minlength="8" required />
+    <input id="password" type="password" autocomplete="new-password" minlength="8" maxlength="256" required />
     <label for="again">The same password again</label>
-    <input id="again" type="password" autocomplete="new-password" minlength="8" required />
+    <input id="again" type="password" autocomplete="new-password" minlength="8" maxlength="256" required />
     <button id="save" type="submit">Save and sign in</button>
     <div id="error" role="alert"></div>
   </form>
@@ -84,6 +84,21 @@ document.getElementById("form").addEventListener("submit", function (event) {
 """
 
 
+# one the sign-in cannot take (over 4096) was saved all the same, and no start got past it
+MAX_PASSWORD = 256
+
+
+def set_admin_password(ctx: Any, password: str) -> None:
+    """Make this the admin's password, or leave it as it was if it cannot be used."""
+    before = ctx.config.app.admin_password
+    ctx.config.app.admin_password = password
+    try:
+        ctx.users.setup_admin()  # the admin's sign-in follows the new password
+    except Exception:
+        ctx.config.app.admin_password = before
+        raise
+
+
 def _chosen() -> bool:
     return ctx.config.app.admin_password != DEFAULT_PASSWORD
 
@@ -101,8 +116,7 @@ def choose(request: Request, password: str = Body(embed=True)) -> Dict[str, bool
     # page first could before. Once chosen it can only be changed signed in.
     if _chosen():
         raise ServerError(409, "A password has been chosen already. Sign in with it")
-    if len(password) < 8 or password == DEFAULT_PASSWORD:
-        raise ServerError(422, "Choose a password of 8 or more characters")
-    ctx.config.app.admin_password = password
-    ctx.users.setup_admin()  # the admin's sign-in follows the new password
+    if not 8 <= len(password) <= MAX_PASSWORD or password == DEFAULT_PASSWORD:
+        raise ServerError(422, f"Choose a password of 8 to {MAX_PASSWORD} characters")
+    set_admin_password(ctx, password)
     return {"ok": True}

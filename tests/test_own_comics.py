@@ -153,6 +153,16 @@ class AddTests(unittest.TestCase):
         pages = [self.ctx.files.load_text(c.content_file).count("<img") for c in chapters]
         self.assertEqual(pages, [2, 4, 3, 1])  # each issue's own pages
 
+    def test_issues_of_the_same_name_keep_their_own_pages(self) -> None:
+        _issue(self.root / "Bone" / "001.cbz")
+        _issue(self.root / "Akira" / "001.cbz")
+        own_comics._run(self.root)
+        own_comics._run(self.root)  # again: nothing twice
+        with self.ctx.db.session() as sess:
+            pages = sess.exec(sq.select(ChapterImage.novel_id)).all()
+            novels = sess.exec(sq.select(Novel).where(Novel.domain == own_comics.OWN_HOST)).all()
+        self.assertEqual(sorted(pages.count(n.id) for n in novels), [2, 2])
+
 
 if __name__ == "__main__":
     unittest.main()

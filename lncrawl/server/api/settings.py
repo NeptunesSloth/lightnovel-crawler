@@ -2,11 +2,12 @@ import json
 import socket
 from typing import Any, Dict
 
-from fastapi import APIRouter, Body, Request, Security
+from fastapi import APIRouter, Body, Query, Request, Security
 from fastapi.responses import Response
 
 from ...context import ctx
 from ...dao import NotificationItem, User
+from ...dao.user import EXTRA_LOCK
 from ...exceptions import ServerError, ServerErrors
 from ...server.models import PutNotificationRequest, UpdateRequest
 from ...services import nsfw_pin, reader_state
@@ -80,10 +81,14 @@ def get_auto_update_status(user: User = Security(ensure_user)) -> Dict[str, Any]
 
 
 @router.get("/reader-state", summary="The Reader's saved state for this user, across devices")
-def get_reader_state(user: User = Security(ensure_user)) -> Dict[str, Any]:
+def get_reader_state(
+    user: User = Security(ensure_user),
+    now: int = Query(default=0, description="The device's own clock, in milliseconds"),
+) -> Dict[str, Any]:
     with ctx.db.session() as sess:
         current = sess.get(User, user.id)
-        return dict((current.extra or {}).get("reader_state") or {}) if current else {}
+        state = dict((current.extra or {}).get("reader_state") or {}) if current else {}
+    return reader_state.shifted(state, reader_state.skew(now))
 
 
 @router.put(
@@ -93,20 +98,24 @@ def get_reader_state(user: User = Security(ensure_user)) -> Dict[str, Any]:
 def put_reader_state(
     user: User = Security(ensure_user),
     body: Dict[str, Any] = Body(default={}),
+    now: int = Query(default=0, description="The device's own clock, in milliseconds"),
 ) -> Dict[str, Any]:
     if len(json.dumps(body)) > reader_state.MAX_STATE_BYTES:
         raise ServerErrors.invalid_input.with_extra("Reader state is too large")
-    with ctx.db.session() as sess:
+    skew = reader_state.skew(now)
+    with EXTRA_LOCK, ctx.db.session() as sess:
         current = sess.get(User, user.id)
         if not current:
             raise ServerErrors.unauthorized
         extra = dict(current.extra or {})
-        merged = reader_state.merge(extra.get("reader_state") or {}, body)
+        merged = reader_state.merge(
+            extra.get("reader_state") or {}, reader_state.shifted(body, -skew)
+        )
         extra["reader_state"] = merged
         current.extra = extra
         sess.add(current)
         sess.commit()
-        return merged
+    return reader_state.shifted(merged, skew)
 
 
 def _pin_of(user_id: str) -> Any:
@@ -145,7 +154,7 @@ def put_nsfw_pin(
         _checked(user, old_pin)
     if pin and (len(pin) < 4 or not pin.isdigit()):
         raise ServerError(422, "A PIN is 4 or more digits")
-    with ctx.db.session() as sess:
+    with EXTRA_LOCK, ctx.db.session() as sess:
         current = sess.get(User, user.id)
         if not current:
             raise ServerErrors.unauthorized

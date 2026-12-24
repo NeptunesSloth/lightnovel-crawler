@@ -14,6 +14,7 @@ import sqlmodel as sq
 
 from ..context import ctx
 from ..dao import Novel, User
+from ..dao.user import EXTRA_LOCK
 from ..utils.time_utils import current_timestamp
 
 logger = logging.getLogger(__name__)
@@ -93,7 +94,7 @@ def run(signal=None) -> int:
             continue
         queued += len(novels)
 
-        with ctx.db.session() as sess:
+        with EXTRA_LOCK, ctx.db.session() as sess:
             current = sess.get(User, user.id)
             if current:
                 extra = dict(current.extra or {})

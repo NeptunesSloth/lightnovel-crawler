@@ -17,6 +17,7 @@ from ...context import ctx
 from ...dao import User
 from ...exceptions import ServerError, ServerErrors
 from ...utils.file_tools import format_size, writable_folder
+from ..first_password import MAX_PASSWORD, set_admin_password
 from ..models import (
     ConfigSection,
     ConfigUpdateRequest,
@@ -719,12 +720,13 @@ def browse_sites(user: User = Security(ensure_admin)) -> List[Dict[str, Any]]:
 def browse_popular(
     site: str = Query(description="The site's domain"),
     page: int = Query(default=1, ge=1, le=500),
+    kind: str = Query(default="", description="Only this kind, where the site sorts by it"),
     user: User = Security(ensure_admin),
 ) -> List[Dict[str, Any]]:
     from ...services import browse
 
     try:
-        return browse.popular(user.id, site, page)
+        return browse.popular(user.id, site, page, kind)
     except ValueError as error:
         raise ServerError(400, str(error)) from error
 
@@ -1198,12 +1200,13 @@ def other_devices_turn(
     user: User = Security(ensure_admin),
 ) -> Dict[str, Any]:
     if on and ctx.config.app.admin_password == DEFAULT_PASSWORD:
-        if len(password) < 8 or password == DEFAULT_PASSWORD:
+        if not 8 <= len(password) <= MAX_PASSWORD or password == DEFAULT_PASSWORD:
             raise ServerError(
-                422, "Choose a password of 8 or more characters before letting other devices in"
+                422,
+                f"Choose a password of 8 to {MAX_PASSWORD} characters "
+                "before letting other devices in",
             )
-        ctx.config.app.admin_password = password
-        ctx.users.setup_admin()  # the admin's sign-in follows the new password
+        set_admin_password(ctx, password)
     ctx.config.server.other_devices = on
     return _other_devices()
 

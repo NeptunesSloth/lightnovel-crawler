@@ -64,6 +64,15 @@ async function clearFilters(page) {
   await A.evaluate(() => window.scrollTo(0, 0));
   check("filters start folded away", await A.isHidden("#lib-filters"));
   check("the bar keeps only sort, filters, layout and More", await A.isHidden("#lib-kind") && await A.isHidden("#lib-auto-btn"));
+  await A.fill("#search", "zzz nothing"); await A.waitForTimeout(250);
+  await A.click(".home-kinds button[data-k=home]");
+  check("the Home tab leaves a search behind", (await A.inputValue("#search")) === "" && await A.isVisible(".home-row"));
+  await A.click(".home-kinds button[data-k=all]"); await A.waitForSelector(".libcard");
+  check("covers can be reached with Tab", (await A.$$eval(".libcard", (c) => c.every((x) => x.tabIndex === 0))));
+  await A.setViewportSize({ width: 360, height: 740 });
+  check("a small phone shows covers side by side", (await A.$eval("#lib-list", (l) => getComputedStyle(l).gridTemplateColumns.split(" ").length)) >= 2);
+  await A.setViewportSize({ width: 1280, height: 850 });
+  check("the full list opens under its name", /Everything/.test(await A.textContent(".kind-top h2")) && /^76 titles/.test(await A.textContent(".kind-top .where")));
   await A.click("#lib-filters-btn");
   check("the Filters button opens them", await A.isVisible("#lib-filters"));
 
@@ -180,8 +189,11 @@ async function clearFilters(page) {
     const sent = JSON.parse(r.request().postData());
     r.fulfill({ json: { id: IDS["Reading Now"], title: sent.title } });
   });
+  await A.click("#novel-more > summary");  // the lesser actions are under More
   await A.click("#fix-btn");
-  check("Fix details starts from the title's name", (await A.inputValue("#fix-name")) === "Reading Now" && (await A.isHidden("#fix-kind-row")));
+  check("Fix details starts from the title's name", (await A.inputValue("#fix-name")) === "Reading Now");
+  // a title that is all text is a web novel unless it is said to be a book
+  check("a novel can be moved to the Books shelf", (await A.inputValue("#fix-kind")) === "novel" && (await A.$$eval("#fix-kind option", (o) => o.map((x) => x.value).join())) === "novel,book");
   await A.fill("#fix-name", "Reading Later"); await A.fill("#fix-year", "2001");
   await A.click("#fix-save");
   await A.waitForFunction(() => document.getElementById("fix-msg").textContent === "Saved.");
@@ -363,6 +375,7 @@ async function clearFilters(page) {
   await search(E, "reading now");
   await E.click("#lib-list .libcard h3"); await E.waitForTimeout(600);
   const ebookDownload = E.waitForEvent("download", { timeout: 5000 }).catch(() => null);
+  await E.click("#novel-more > summary");  // the lesser actions are under More
   await E.click("#ebook-btn");
   const file = await ebookDownload;
   check("Download e-book makes it and saves the file", made === "POST" && file && file.suggestedFilename() === "Reading Now.epub",
@@ -378,6 +391,7 @@ async function clearFilters(page) {
     await search(M, "reading now");
     await M.click("#lib-list .libcard h3"); await M.waitForSelector(".chap");
     M.once("dialog", (d) => d.accept("2"));
+    await M.click("#novel-more > summary");  // the lesser actions are under More
     await M.click("#prog-set"); await M.waitForTimeout(3500);  // set, and sent to the server
     M.once("dialog", (d) => d.accept());
     await M.click("#prog-unread"); await M.waitForTimeout(3500);
