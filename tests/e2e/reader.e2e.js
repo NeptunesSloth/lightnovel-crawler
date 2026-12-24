@@ -180,6 +180,7 @@ async function clearFilters(page) {
     const sent = JSON.parse(r.request().postData());
     r.fulfill({ json: { id: IDS["Reading Now"], title: sent.title } });
   });
+  await A.click("#novel-more > summary");  // the lesser actions are under More
   await A.click("#fix-btn");
   check("Fix details starts from the title's name", (await A.inputValue("#fix-name")) === "Reading Now");
   // a title that is all text is a web novel unless it is said to be a book
@@ -365,6 +366,7 @@ async function clearFilters(page) {
   await search(E, "reading now");
   await E.click("#lib-list .libcard h3"); await E.waitForTimeout(600);
   const ebookDownload = E.waitForEvent("download", { timeout: 5000 }).catch(() => null);
+  await E.click("#novel-more > summary");  // the lesser actions are under More
   await E.click("#ebook-btn");
   const file = await ebookDownload;
   check("Download e-book makes it and saves the file", made === "POST" && file && file.suggestedFilename() === "Reading Now.epub",
@@ -380,6 +382,7 @@ async function clearFilters(page) {
     await search(M, "reading now");
     await M.click("#lib-list .libcard h3"); await M.waitForSelector(".chap");
     M.once("dialog", (d) => d.accept("2"));
+    await M.click("#novel-more > summary");  // the lesser actions are under More
     await M.click("#prog-set"); await M.waitForTimeout(3500);  // set, and sent to the server
     M.once("dialog", (d) => d.accept());
     await M.click("#prog-unread"); await M.waitForTimeout(3500);

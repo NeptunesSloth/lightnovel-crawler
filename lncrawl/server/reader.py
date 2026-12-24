@@ -319,6 +319,10 @@ _READER_HTML = """<!DOCTYPE html>
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 40px -16px var(--shade);
   }
   .more-list button { margin: 0; text-align: left; background: transparent; }
+  /* a title's lesser actions open in place: some show their progress on the button */
+  #novel-more[open] { flex-basis: 100%; }
+  #novel-more .more-list { position: static; flex-direction: row; flex-wrap: wrap; gap: 8px; padding: 10px 0 0; border: 0; background: none; box-shadow: none; }
+  #novel-more .more-list button { background: var(--panel); }
   .more-list button:hover { background: var(--raised); }
   #lib-web-btn { margin: 0 0 10px; }
   .web-row { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
@@ -630,12 +634,15 @@ _READER_HTML = """<!DOCTYPE html>
     <p id="novel-synopsis"></p>
     <p id="novel-credits" class="muted hidden"></p>
     <div style="clear:both"></div>
-    <button id="heal-btn" class="hidden" style="margin:0 0 12px 8px" title="Get the missing chapters: from a copy in your library, then this novel's own site, then other sites that have it">✨ Fill missing chapters</button>
-    <button id="deep-btn" class="hidden" style="margin:0 0 12px 8px" title="Search other sites for the missing chapters and download them">🔍 Find missing on other sites</button>
-    <button id="merge-btn" class="hidden" style="margin:0 0 12px 8px" title="Combine all copies of this title into the most complete one">⧉ Merge copies</button>
-    <button id="del-btn" style="margin:0 0 12px 8px" title="Delete this novel from your library">🗑</button>
     <div class="novel-tools">
       <span id="rate-box" class="rate" title="Your rating"></span>
+      <details class="more-menu" id="novel-more">
+      <summary title="More actions">⋯ More</summary>
+      <div class="more-list">
+      <button id="heal-btn" class="hidden" title="Get the missing chapters: from a copy in your library, then this novel's own site, then other sites that have it">✨ Fill missing chapters</button>
+      <button id="deep-btn" class="hidden" title="Search other sites for the missing chapters and download them">🔍 Find missing on other sites</button>
+      <button id="merge-btn" class="hidden" title="Combine all copies of this title into the most complete one">⧉ Merge copies</button>
+      <button id="del-btn" title="Delete this novel from your library">🗑 Delete from the library</button>
       <button id="prog-done" class="secondary" title="Count this novel as read to the end">✓ Mark finished</button>
       <button id="prog-unread" class="secondary" title="Forget where you were">↺ Mark unread</button>
       <button id="prog-set" class="secondary" title="Say which chapter you are on (read elsewhere)">✎ Set chapter…</button>
@@ -648,6 +655,8 @@ _READER_HTML = """<!DOCTYPE html>
       <button id="fix-btn" class="secondary" title="Wrong film, show, poster or shelf? Change the name, year, kind or poster">✎ Fix details</button>
       <button id="ip-btn" class="secondary hidden" title="Put this on your iPhone over its cable, through iTunes (plays in the TV app)">📲 Send to iPhone</button>
       <button id="ab-btn" class="secondary hidden" title="Read chapters aloud into an audiobook for your iPhone (no internet needed)">🎧 Audiobook</button>
+      </div>
+      </details>
       <span id="offline-msg" class="muted"></span>
     </div>
     <div id="match-box" class="card hidden" style="margin:10px 0">
