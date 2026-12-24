@@ -2,12 +2,17 @@
 
 import importlib.util
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
+from typing import Iterator
 import unittest
+from unittest.mock import Mock, patch
 
 from bs4 import BeautifulSoup
 
 from lncrawl.services import browse
+from lncrawl.services.scheduler.handlers import export_source
+from lncrawl.services.scheduler.handlers.export_source import ExportSourceHandler
 
 SOURCE = Path(__file__).resolve().parents[1] / "sources" / "en" / "w" / "weebcentral.py"
 spec = importlib.util.spec_from_file_location("weebcentral_source", SOURCE)
@@ -53,6 +58,31 @@ class OnlyKindTests(unittest.TestCase):
         self.crawler.only_kind = "x&adult=True"  # nothing but a kind goes into the address
         self.crawler.browse(1)
         self.assertNotIn("x&adult", self.asked[0])
+
+    def test_a_refusal_is_waited_out_and_a_cut_off_list_is_not_the_whole_site(self) -> None:
+        handler = ExportSourceHandler.__new__(ExportSourceHandler)
+        extra = {"only_kind": "Manhwa", "until_done": True}
+        handler.job = SimpleNamespace(extra=extra)
+        handler.signal = Event()
+        handler._set_extra = extra.update
+        handler._wait = Mock()
+        site = Mock()
+
+        def cut_off() -> Iterator[str]:
+            yield SERIES
+            raise ConnectionError("503")
+
+        site.popular.side_effect = [ConnectionError("503"), cut_off()]
+        novels = SimpleNamespace(urls_of=lambda domain: [])
+        fake = SimpleNamespace(novels=novels, logger=Mock())
+        with (
+            patch.object(export_source, "ctx", fake),
+            patch.object(export_source, "_note_places") as noted,
+        ):
+            found = handler._discover(site, "weebcentral.com", 60, False, False)
+        self.assertEqual(found, ([SERIES], True))  # True: there may be more
+        handler._wait.assert_called_once()
+        noted.assert_not_called()  # first of its manhwa is not first of the site
 
 
 if __name__ == "__main__":

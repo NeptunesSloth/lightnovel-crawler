@@ -819,7 +819,11 @@ def parse_pdf(data: Payload, member: str) -> Optional[ParsedBook]:
         reader = PdfReader(data if isinstance(data, Path) else io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
             return None
-        pages = [_paragraphs(page.extract_text() or "") for page in reader.pages]
+        # some fonts give half a character, which nothing can store
+        pages = [
+            _paragraphs((page.extract_text() or "").encode("utf-8", "replace").decode())
+            for page in reader.pages
+        ]
         about = reader.metadata
         starts: Dict[int, str] = {}
         for entry in reader.outline:
@@ -840,7 +844,13 @@ def parse_pdf(data: Payload, member: str) -> Optional[ParsedBook]:
         }
     elif 0 not in starts:
         starts[0] = "Front matter"
-    book = ParsedBook(title=str((about and about.title) or "").strip() or _title_of(member))
+    name = str((about and about.title) or "").strip()
+    if re.match(r"(untitled|microsoft \w+ - |document\d*$)", name, re.I):
+        name = ""  # what the program that made it wrote, not a title
+    book = ParsedBook(title=name or _title_of(member))
+    # known by its text: two PDFs may share a title, and the second was lost in the first
+    text = hashlib.md5("".join(pages).encode()).hexdigest()[:12]
+    book.identifier = f"{book.title[:80]} {text}"
     book.authors = str((about and about.author) or "").strip() or None
     book.tags = ["Book"]
     cuts = sorted(starts)

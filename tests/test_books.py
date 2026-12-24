@@ -141,6 +141,17 @@ class BookTests(unittest.TestCase):
         self.assertEqual((book.title, book.authors, book.tags), ("Night", "A. Writer", ["Book"]))
         self.assertEqual([c.title for c in book.chapters], ["Pages 1–4"])
 
+        # another book under the same title, one its program wrote: not the same book
+        first = book.identifier
+        writer.pages[0].merge_page(writer.pages[1])
+        writer.add_metadata({"/Title": "Microsoft Word - doc1"})
+        other = BytesIO()
+        writer.write(other)
+        book = parse_pdf(other.getvalue(), "Tax guide.pdf")
+        assert book is not None
+        self.assertEqual(book.title, "Tax guide")
+        self.assertNotEqual(first.split()[-1], book.identifier.split()[-1])
+
         writer.add_outline_item("One", 1)
         writer.add_outline_item("Two", 3)
         listed = BytesIO()
