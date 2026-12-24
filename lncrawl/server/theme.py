@@ -154,13 +154,21 @@ THEME_CSS = """
   #novel-banner { height: 400px; margin-bottom: -300px; z-index: -1; }
   #novel-banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, var(--bg), rgba(16,17,20,0) 75%), linear-gradient(90deg, rgba(16,17,20,.55), rgba(16,17,20,0) 70%); }
   #view-novel #novel-cover { width: 220px; margin: 0 32px 18px 32px; }
-  #view-novel #novel-title { font-size: 46px; margin: 50px 0 10px; color: #fff; text-shadow: 0 2px 18px rgba(0,0,0,.55); }
+  #view-novel #novel-title { overflow-wrap: anywhere; font-size: 46px; margin: 50px 0 10px; color: #fff; text-shadow: 0 2px 18px rgba(0,0,0,.55); }
   #view-novel #novel-meta { color: rgba(255,255,255,.84); font-size: 15px; margin-bottom: 16px; }
   #view-novel #fav-btn { background: rgba(255,255,255,.14); color: #fff; padding: 11px 18px; border-radius: 8px; font-weight: 600; }
+  /* the light themes: dark words over a pale wash, as the wash fades into a pale page */
+  body.t-light #novel-banner, body.t-sepia #novel-banner { background: var(--raised); }
+  body.t-light #novel-banner i, body.t-sepia #novel-banner i { filter: blur(30px) opacity(.3); }
+  body.t-light #novel-banner::after, body.t-sepia #novel-banner::after { background: linear-gradient(0deg, var(--bg), transparent 75%); }
+  body.t-light #view-novel #novel-title, body.t-sepia #view-novel #novel-title { color: var(--text); text-shadow: none; }
+  body.t-light #view-novel #novel-meta, body.t-sepia #view-novel #novel-meta { color: var(--text); }
+  body.t-light #view-novel #fav-btn, body.t-sepia #view-novel #fav-btn { background: var(--raised); color: var(--text); }
   #view-novel #novel-synopsis { font-size: 16px; }
   #view-novel #continue-btn { background: var(--lamp); color: var(--lamp-ink); font-weight: 700; padding: 11px 20px; border-radius: 8px; }
   @media (max-width: 720px) {
     .home-hero { grid-template-columns: 1fr; } .home-now { padding: 20px; gap: 16px; } .home-now img.big { width: 104px; } .home-now h2 { font-size: 24px; }
+    #lib-list.grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 12px; }
     .kind-top { min-height: 130px; } .kind-top h2 { font-size: 30px; }
     .home-item { flex-basis: 128px; width: 128px; }
     .home-kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

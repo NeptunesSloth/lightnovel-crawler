@@ -1091,6 +1091,8 @@ _READER_HTML = """<!DOCTYPE html>
     els["read-progress"].classList.toggle("hidden", !inReader);
     els["aa-btn"].classList.toggle("hidden", !inReader);
     if (!inReader) {
+      opening++;  // a chapter still loading is not wanted any more: it took over the next title's page
+      els["reader-content"].querySelectorAll("video, audio").forEach(function (m) { m.pause(); });
       els["aa-panel"].classList.add("hidden");
       els["fit-btn"].classList.add("hidden");
       hideTransPop();
@@ -1114,13 +1116,14 @@ _READER_HTML = """<!DOCTYPE html>
   }, { rootMargin: "300px" }) : null;
   function fetchCover(img, novelId) {
     img.decoding = "async";
+    img.dataset.novel = novelId;  // whose cover is wanted now: an image is used again for the next title
     var hit = coverCache[novelId];
     if (hit) { img.src = hit; img.classList.remove("hidden"); return; }
     fetch("/api/novel/" + novelId + "/cover", { headers: { "Authorization": "Bearer " + token() } })
       .then(function (r) { if (!r.ok) throw new Error("cover"); return r.blob(); })
       .then(function (b) {
         coverCache[novelId] = URL.createObjectURL(b);
-        img.src = coverCache[novelId]; img.classList.remove("hidden");
+        if (img.dataset.novel === String(novelId)) { img.src = coverCache[novelId]; img.classList.remove("hidden"); }
       })
       .catch(function () { /* leave placeholder */ });
   }
@@ -1544,10 +1547,11 @@ _READER_HTML = """<!DOCTYPE html>
     if (els["lib-more"].open && !els["lib-more"].contains(e.target)) els["lib-more"].open = false;
   });
 
-  function filtersActive() {
+  // ``choosing``: not counting Hide BL and Hide MTL, which home keeps to as well
+  function filtersActive(choosing) {
     return !!(els["lib-kind"].value || els["lib-dl"].value || els["lib-tag"].value.trim() || els["lib-source"].value ||
-      els["lib-state"].value || els["lib-progress"].value || els["lib-favonly"].checked || !!chapterRange() || !!els["lib-shelf"].value || els["lib-nobl"].checked || els["lib-dupes"].checked ||
-      els["lib-lang"].value || els["lib-nomtl"].checked || els["lib-noch"].checked || lib.cat);
+      els["lib-state"].value || els["lib-progress"].value || els["lib-favonly"].checked || !!chapterRange() || !!els["lib-shelf"].value || els["lib-dupes"].checked ||
+      els["lib-lang"].value || (!choosing && (els["lib-nobl"].checked || els["lib-nomtl"].checked)) || els["lib-noch"].checked || lib.cat);
   }
 
   function renderCategories() {
@@ -1588,7 +1592,7 @@ _READER_HTML = """<!DOCTYPE html>
     if (mediaType(n) === "movie") return true;
     if (mediaType(n) !== "anime") return false;
     var tags = (n.tags || []).join(" ").toLowerCase();
-    return /(^| )(movie|film)( |$)/.test(tags) || ((n.chapter_count || 0) <= 1 && /\b(movie|film)\b/i.test(n.title || ""));
+    return /(^| )(movie|film)( |$)/.test(tags) || ((n.chapter_count || 0) <= 1 && /\\b(movie|film)\\b/i.test(n.title || ""));
   }
   var KIND_NAMES = { anime: "Anime", movie: "Movies", tv: "TV shows", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", western: "Comics", novel: "Light novels", book: "Books", music: "Music", audiobook: "Audiobooks", podcast: "Podcasts" };
   var KIND_ONE = { anime: "Anime", movie: "Movie", tv: "TV show", manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", western: "Comic", novel: "Light novel", book: "Book", music: "Album", audiobook: "Audiobook", podcast: "Podcast" };
@@ -1598,9 +1602,7 @@ _READER_HTML = """<!DOCTYPE html>
   var HOME = "lncrawl_reader_home";  // "all": open on the full list instead of the home rows
   function homeFiltered() {
     if (lib.everyOne === undefined) { try { lib.everyOne = localStorage.getItem(HOME) === "all"; } catch (e) { lib.everyOne = false; } }
-    var v = function (id) { var e = document.getElementById(id); return e ? (e.type === "checkbox" ? e.checked : e.value) : ""; };
-    return !!(els["search"].value.trim() || v("lib-kind") || v("lib-dl") || v("lib-tag") || v("lib-shelf") ||
-      v("lib-favonly") || v("lib-noch") || lib.cat || lib.manage || lib.everyOne);
+    return !!(els["search"].value.trim() || filtersActive(true) || lib.manage || lib.everyOne);
   }
   function homeUnit(n) { return isVideo(n) || mediaType(n) === "podcast" ? "episodes" : mediaType(n) === "music" ? "tracks" : isAudio(n) ? "parts" : mediaType(n) === "western" ? "issues" : "chapters"; }
   function homeLine(n) {
@@ -1609,8 +1611,13 @@ _READER_HTML = """<!DOCTYPE html>
     if (lib.got && got && got < total) return { text: KIND_ONE[mediaType(n)] + " · " + got + " of " + total + " on disk", part: true };
     return { text: KIND_ONE[mediaType(n)] + " · " + total + " " + homeUnit(n), part: false };
   }
+  // pressed with Tab and Enter as well as a click
+  function pressable(el) { el.tabIndex = 0; el.setAttribute("role", "button"); return el; }
+  document.addEventListener("keydown", function (e) {
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches("div[role=button], a[role=button]")) { e.preventDefault(); e.target.click(); }
+  });
   function homeItem(n, tag, pct, onClick) {
-    var a = document.createElement("div"); a.className = "home-item"; a.title = n.title || "";
+    var a = pressable(document.createElement("div")); a.className = "home-item"; a.title = n.title || "";
     var art = document.createElement("div"); art.className = "art";
     var img = document.createElement("img"); img.alt = ""; img.loading = "lazy";
     if (n.cover_available) loadCover(img, n.id);
@@ -1628,7 +1635,7 @@ _READER_HTML = """<!DOCTYPE html>
     var sec = document.createElement("section"); sec.className = "home-row";
     var h = document.createElement("h2"); h.textContent = title;
     if (count) { var c = document.createElement("span"); c.className = "n"; c.textContent = count.toLocaleString(); h.appendChild(c); }
-    if (kind) { var all = document.createElement("a"); all.textContent = "See all"; all.addEventListener("click", function () { homeKind(kind); }); h.appendChild(all); }
+    if (kind) { var all = pressable(document.createElement("a")); all.textContent = "See all"; all.addEventListener("click", function () { homeKind(kind); }); h.appendChild(all); }
     sec.appendChild(h);
     var strip = document.createElement("div"); strip.className = "home-strip";
     items.forEach(function (it) { strip.appendChild(it); });
@@ -1690,6 +1697,13 @@ _READER_HTML = """<!DOCTYPE html>
   function homeKind(kind) {
     // "all" is every series as one list; "home" the rows
     lib.everyOne = kind === "all";
+    if (kind === "home") {  // home is home: whatever was searched, filtered or being selected is over
+      var nobl = els["lib-nobl"].checked, nomtl = els["lib-nomtl"].checked;
+      if (lib.manage) els["lib-select"].click();
+      els["search"].value = "";
+      clearFilters();
+      els["lib-nobl"].checked = nobl; els["lib-nomtl"].checked = nomtl;
+    }
     try { localStorage.setItem(HOME, lib.everyOne ? "all" : "home"); } catch (e) {}
     els["lib-kind"].value = kind === "partial" || kind === "all" || kind === "home" ? "" : kind;
     els["lib-dl"].value = kind === "partial" ? "partial" : "";
@@ -1745,7 +1759,9 @@ _READER_HTML = """<!DOCTYPE html>
   function renderHome() {
     var box = document.getElementById("lib-home");
     var view = els["view-library"];
-    var all = (lib.everything || lib.all || []).filter(function (n) { return !(hideNSFW() && isNSFW(n)); });
+    var all = (lib.everything || lib.all || []).filter(function (n) {
+      return !(hideNSFW() && isNSFW(n)) && !(els["lib-nobl"].checked && isBL(n)) && !(els["lib-nomtl"].checked && n.mtl);
+    });
     var home = !homeFiltered() && all.length > 0;
     view.classList.toggle("at-home", home);
     box.innerHTML = "";
@@ -1810,7 +1826,7 @@ _READER_HTML = """<!DOCTYPE html>
         var next = document.createElement("div"); next.className = "home-next";
         var nh = document.createElement("h3"); nh.textContent = reading.length > 1 ? "Also in progress" : "Nothing else in progress"; next.appendChild(nh);
         reading.slice(1, 5).forEach(function (r) {
-          var m = document.createElement("div"); m.className = "home-mini";
+          var m = pressable(document.createElement("div")); m.className = "home-mini";
           var im = document.createElement("img"); im.alt = ""; if (r.n.cover_available) loadCover(im, r.n.id);
           var t = document.createElement("div"); t.className = "t";
           var b = document.createElement("b"); b.textContent = r.n.title || "Untitled";
@@ -2046,7 +2062,8 @@ _READER_HTML = """<!DOCTYPE html>
   var CARD_BATCH = 60;
   function buildCard(n) {
     {
-      var c = document.createElement("div");
+      var c = pressable(document.createElement("div"));
+      c.setAttribute("aria-label", n.title || "Untitled");
       var shelf = mediaType(n);
       c.className = "card libcard kind-" + shelf + (unreachable(n) ? " away" : "");
 
@@ -2621,13 +2638,14 @@ _READER_HTML = """<!DOCTYPE html>
     clearTimeout(tagTimer);
     tagTimer = setTimeout(renderLibrary, 150);
   });
-  els["lib-clear"].addEventListener("click", function () {
+  function clearFilters() {
     els["lib-kind"].value = ""; els["lib-dl"].value = ""; els["lib-tag"].value = ""; els["lib-source"].value = "";
     els["lib-lang"].value = ""; els["lib-state"].value = ""; els["lib-progress"].value = ""; els["lib-favonly"].checked = false;
     els["lib-len"].value = ""; els["lib-len-min"].value = ""; els["lib-len-max"].value = "";
     els["lib-len-custom"].classList.add("hidden"); els["lib-nobl"].checked = false; els["lib-dupes"].checked = false; els["lib-shelf"].value = ""; els["lib-nomtl"].checked = false; els["lib-noch"].checked = false; lib.cat = "";
     renderCategories(); renderLibrary();
-  });
+  }
+  els["lib-clear"].addEventListener("click", clearFilters);
 
   // "Check updates": re-fetch every novel's info from its source, one at a time
   // (sequential on purpose — polite to the sources), and badge the ones that
@@ -3564,7 +3582,7 @@ _READER_HTML = """<!DOCTYPE html>
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
       if (apple) {
         if (current.novel && current.novel.id === novelId) {
-          msg.textContent = "✓ " + artifact.file_name + " is ready: choose Open in Books, or Download. If nothing happens, open this page in Safari (the compass button) and try again.";
+          els["repair-status"].textContent = "✓ " + artifact.file_name + " is ready: choose Open in Books, or Download. If nothing happens, open this page in Safari (the compass button) and try again.";
         }
         window.location.href = fileUrl;
         return;
@@ -3599,7 +3617,7 @@ _READER_HTML = """<!DOCTYPE html>
       metaLine(novel), passedAlong(novel)]
       .filter(Boolean).join("  ·  ");
 
-    var cover = els["novel-cover"];
+    var cover = els["novel-cover"]; cover.dataset.novel = novel.id;
     cover.classList.add("hidden"); cover.removeAttribute("src");
     var wash = document.querySelector("#novel-banner i");
     if (wash) wash.style.backgroundImage = "";
@@ -3688,16 +3706,18 @@ _READER_HTML = """<!DOCTYPE html>
     byId("fix-name").focus();
   }
   function fixDone(n) {
+    var here = current.novel && current.novel.id === n.id;
+    // read before the copies below change: the open title is one of them
+    var was = here && mediaType(current.novel) + isMovie(current.novel);
     // the library's copy of the title changes too, so its card and rows follow
     [lib.all, lib.everything].forEach(function (list) {
       (list || []).forEach(function (x) { if (x.id === n.id) Object.assign(x, n); });
     });
     delete coverCache[n.id];
-    if (current.novel && current.novel.id === n.id) {
-      var was = mediaType(current.novel) + isMovie(current.novel);
+    if (here) {
       Object.assign(current.novel, n);
-      // a show made a film (or back): its buttons and words change, so the page is made again
-      if (was !== mediaType(n) + isMovie(n)) openNovel(current.novel); else renderNovelHeader(current.novel);
+      // another kind: its buttons and words change, so the page is made again, and this box with it
+      if (was !== mediaType(current.novel) + isMovie(current.novel)) { openNovel(current.novel); fixOpen(current.novel); } else renderNovelHeader(current.novel);
     }
     byId("fix-msg").textContent = "Saved.";
   }
@@ -3733,6 +3753,7 @@ _READER_HTML = """<!DOCTYPE html>
 
   function openNovel(novel) {
     byId("fix-box").classList.add("hidden");
+    if (!current.novel || current.novel.id !== novel.id) byId("novel-more").open = false;
     current = { novel: novel, chapters: [], offset: 0, chapterId: null };
     var anime = isVideo(novel);
     els["novel-completeness"].textContent = "Checking what is on disk…";
@@ -3947,8 +3968,9 @@ _READER_HTML = """<!DOCTYPE html>
   byId("match-close").addEventListener("click", function () { byId("match-box").classList.add("hidden"); });
   function loadChapters() {
     var mine = current;  // another title opened meanwhile: this answer is not for its list
+    var ask = mine.ask = (mine.ask || 0) + 1;  // pressed twice: only the last answer is added
     api("/novel/" + current.novel.id + "/chapters?limit=100&offset=" + current.offset).then(function (res) {
-      if (current !== mine) return;
+      if (current !== mine || mine.ask !== ask) return;
       var items = (res && res.items) || [];
       var vols = current.volumes || [];
       var lastVol = current.chapters.length ? current.chapters[current.chapters.length - 1].volume_id : undefined;
@@ -3983,7 +4005,7 @@ _READER_HTML = """<!DOCTYPE html>
           row.appendChild(th);
         }
         row.appendChild(t);
-        if (ch.is_available) row.addEventListener("click", function () { openChapter(ch.id); });
+        if (ch.is_available) pressable(row).addEventListener("click", function () { openChapter(ch.id); });
         else {
           gaps = true;
           var why = whyMissing(ch);

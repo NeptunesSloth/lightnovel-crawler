@@ -64,6 +64,14 @@ async function clearFilters(page) {
   await A.evaluate(() => window.scrollTo(0, 0));
   check("filters start folded away", await A.isHidden("#lib-filters"));
   check("the bar keeps only sort, filters, layout and More", await A.isHidden("#lib-kind") && await A.isHidden("#lib-auto-btn"));
+  await A.fill("#search", "zzz nothing"); await A.waitForTimeout(250);
+  await A.click(".home-kinds button[data-k=home]");
+  check("the Home tab leaves a search behind", (await A.inputValue("#search")) === "" && await A.isVisible(".home-row"));
+  await A.click(".home-kinds button[data-k=all]"); await A.waitForSelector(".libcard");
+  check("covers can be reached with Tab", (await A.$$eval(".libcard", (c) => c.every((x) => x.tabIndex === 0))));
+  await A.setViewportSize({ width: 360, height: 740 });
+  check("a small phone shows covers side by side", (await A.$eval("#lib-list", (l) => getComputedStyle(l).gridTemplateColumns.split(" ").length)) >= 2);
+  await A.setViewportSize({ width: 1280, height: 850 });
   check("the full list opens under its name", /Everything/.test(await A.textContent(".kind-top h2")) && /^76 titles/.test(await A.textContent(".kind-top .where")));
   await A.click("#lib-filters-btn");
   check("the Filters button opens them", await A.isVisible("#lib-filters"));

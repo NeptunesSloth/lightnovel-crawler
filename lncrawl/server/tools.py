@@ -3668,7 +3668,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       pickNote(found.length ? found.length + " found on " + site + ". Open one to see what it has." : "Nothing by that name on " + site + ".");
       found.forEach(function (item) { box.appendChild(pickCard(item, site)); });
       pickBasket();
-    }).catch(function (e) { pickNote("Could not search " + site + ": " + e.message); })
+    }).catch(function (e) { if (pick.req === asked) pickNote("Could not search " + site + ": " + e.message); })
       .then(function () { busy(btn, false); });
   }
   // The series chosen so far, across searches and sites: taken together, each in full.
@@ -3718,7 +3718,10 @@ _TOOLS_HTML = """<!DOCTYPE html>
   function pickOpen(url, card, site) {
     if (card) busy(card, true);
     pickNote("Reading it from the site…");
+    var asked = pick.req, look = pick.look = (pick.look || 0) + 1;
+    var late = function () { return pick.req !== asked || pick.look !== look; };  // another site, kind or series came after
     api("/admin/browse/look?url=" + encodeURIComponent(url)).then(function (series) {
+      if (late()) return;
       pick.series = series;
       var anime = series.kind === "anime" || series.kind === "movies", word = anime ? "episode" : "chapter";
       var have = (series.have && series.have.downloaded) || [];
@@ -3748,7 +3751,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       });
       pickCount(); pickNote("");
       document.getElementById("pick-detail").scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }).catch(function (e) { pickNote("Could not read it: " + e.message); })
+    }).catch(function (e) { if (!late()) pickNote("Could not read it: " + e.message); })
       .then(function () { if (card) busy(card, false); });
   }
   function pickTick(which) {
