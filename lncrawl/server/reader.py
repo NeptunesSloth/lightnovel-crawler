@@ -1050,12 +1050,12 @@ _READER_HTML = """<!DOCTYPE html>
     return dirty;
   }
   function pushState() {
-    api("/settings/reader-state", { method: "PUT", body: JSON.stringify(statePayload()) })
+    api("/settings/reader-state?now=" + Date.now(), { method: "PUT", body: JSON.stringify(statePayload()) })
       .then(function (merged) { absorbState(merged, false); })
       .catch(function () { /* offline: kept here and sent next time */ });
   }
   function syncState() {
-    return api("/settings/reader-state", { method: "GET" })
+    return api("/settings/reader-state?now=" + Date.now(), { method: "GET" })
       .then(function (server) {
         if (absorbState(server, true)) pushState();
         renderViews();

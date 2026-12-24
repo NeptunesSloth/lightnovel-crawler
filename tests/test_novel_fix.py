@@ -83,6 +83,21 @@ class NovelFixTests(unittest.TestCase):
             novel_fix.fix("n", title="Ben 10 (2005)", kind="tv", find_poster=True)
         fetch.assert_called_once_with("Ben 10 (2005)", True, None)
 
+    def test_a_refresh_during_the_look_up_is_kept(self) -> None:
+        def fetch(*_: object) -> bytes:
+            with sq.Session(self.engine) as session:
+                novel = session.get(Novel, "n")
+                assert novel is not None
+                novel.chapter_count, novel.extra = 12, {"skipped": [3]}
+                session.add(novel)
+                session.commit()
+            return _png()
+
+        with mock.patch("lncrawl.services.posters.fetch", fetch):
+            got = novel_fix.fix("n", find_poster=True)
+        self.assertEqual(got.chapter_count, 12)
+        self.assertEqual(got.extra, {"skipped": [3], "fixed": {"cover": True}})
+
     def test_a_comic_is_put_on_the_shelf_it_belongs_to(self) -> None:
         with sq.Session(self.engine) as session:
             session.add(

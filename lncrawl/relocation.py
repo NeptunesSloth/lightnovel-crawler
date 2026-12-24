@@ -731,11 +731,22 @@ def switch(base: Path, current: Path, target: Path, report: Optional[Report] = N
     if not (target / STAMP).is_file():
         raise OSError("the copy made there is gone")
     say(f"Finishing the move from {current} to {target}")
+    left_behind: List[str] = []
+    # a watched folder or a file added since the copy: in the database, so its files have to come
+    say("Copying what was added since")
+    copy_tree(
+        current,
+        target,
+        (*LATE, *SKIPPED),
+        lambda files, size: None,
+        left_behind=left_behind,
+        on_left=lambda name, error: _note(target, f"Left behind: {name} ({error})"),
+    )
     if (current / DATABASE).is_file():
         say("Copying the database")
         _snapshot_database(current / DATABASE, target / DATABASE, report)
         say("The database is copied")
-    left_behind = copy_late(current, target, say)
+    left_behind += copy_late(current, target, say)
     (target / STAMP).write_text(f"{IN_USE} since it was moved from {current}\n", encoding="utf-8")
     extra: Dict[str, Any] = {"left_behind": len(left_behind)} if left_behind else {}
     say(f"Done: the library is now in {target} ({len(left_behind)} file(s) left behind)")

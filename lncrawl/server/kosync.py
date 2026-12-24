@@ -28,6 +28,7 @@ import sqlmodel as sq
 
 from ..context import ctx
 from ..dao import Artifact, Chapter, User
+from ..dao.user import EXTRA_LOCK
 from ..services import reader_state
 from .security import ensure_user
 
@@ -60,7 +61,7 @@ def document_id(file: Path) -> str:
 
 def _edit(user_id: str, change: Callable[[Dict[str, Any], Dict[str, Any]], None]) -> None:
     """Let ``change(section, extra)`` alter what is kept for the user, and save it."""
-    with ctx.db.session() as sess:
+    with EXTRA_LOCK, ctx.db.session() as sess:
         user = sess.get(User, user_id)
         if not user:
             return

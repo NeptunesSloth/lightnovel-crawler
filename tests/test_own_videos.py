@@ -256,10 +256,10 @@ class IntoTheLibraryTests(unittest.TestCase):
         def into_mp4(source: Path, target: Path, signal) -> None:
             target.write_bytes(b"converted")
 
-        def place(source: Path, target: Path, signal, moved) -> None:
+        def place(source: Path, target: Path, signal, moved, here: bool) -> None:
             if source.name == "S01E03.mp4":
                 raise OSError("the drive went away")
-            return placed(source, target, signal, moved)
+            return placed(source, target, signal, moved, here)
 
         placed = own_videos._place
         with (
@@ -274,6 +274,27 @@ class IntoTheLibraryTests(unittest.TestCase):
         folder = self.root / "novels" / self.novel("Show").id / "videos"
         self.assertEqual((folder / "000001.mp4").read_bytes(), MP4 + b"Show/S01E01.mp4")
         self.assertEqual((folder / "000002.mp4").read_bytes(), b"converted")
+
+    def test_a_better_copy_replaces_the_one_here_before_its_original_goes(self) -> None:
+        def into_mp4(source: Path, target: Path, signal) -> None:
+            converted.append(source.name)
+            target.write_bytes(b"from " + source.read_bytes())
+
+        converted: list = []
+        film = self.mine / "Night (1968).mkv"
+        files(self.mine, film.name)
+        with patch.object(own_videos, "_into_mp4", into_mp4):
+            own_videos.add(film)
+            own_videos.add(film)  # the same one again: not converted again
+            self.assertEqual(len(converted), 1)
+            stored = self.root / "novels" / self.novel("Night (1968)").id / "videos" / "000001.mp4"
+            stored.write_bytes(b"another film, from a run that was stopped")
+            own_videos.add(film)
+            self.assertEqual(len(converted), 2)
+            film.write_bytes(b"the restored version")
+            own_videos.add(film, delete_originals=True)
+        self.assertFalse(film.exists())
+        self.assertEqual(stored.read_bytes(), b"from the restored version")
 
     def test_originals_stay_unless_asked(self) -> None:
         files(self.mine, "Night.mp4")

@@ -19,7 +19,10 @@ from typing import Any, Dict, List, Optional, Set
 import xml.etree.ElementTree as ET
 import zipfile
 
+import sqlmodel as sq
+
 from ..context import ctx
+from ..dao import Chapter, ChapterImage
 from ..utils.file_tools import files_in, natural_key, safe_filename
 from .importer import (
     ParsedBook,
@@ -181,6 +184,11 @@ def _add_series(series: Series) -> None:
                 if parsed is None:
                     raise ValueError("No pages in it")
                 images = [i for chapter in parsed.chapters for i in chapter.images]
+                apart = _filed_elsewhere(novel.id, serial, images)
+                if apart:
+                    # another "001.cbz" has pages under these ids: this one gets its own
+                    parsed = parse_cbz(data, f"{series.title} {serial} {issue.file.name}") or parsed
+                    images = [i for chapter in parsed.chapters for i in chapter.images]
                 body = "".join(chapter.body for chapter in parsed.chapters)
                 one = ParsedBook(title=series.title, images=parsed.images, tags=tags)
                 one.manga = True
@@ -189,6 +197,9 @@ def _add_series(series: Series) -> None:
                 )
                 rows = _sync_structure(novel, one, new_list)
                 new_list = False
+                row = rows.get(serial)
+                if apart and row is not None and row.is_done:
+                    ctx.files.save_text(row.content_file, body)  # it showed the other's pages
                 _write_chapters(novel, one, rows, _stop)
                 _write_images(novel, one, data, rows, _stop)
                 if issue is series.issues[0] and not ctx.files.exists(novel.cover_file):
@@ -202,6 +213,18 @@ def _add_series(series: Series) -> None:
                 continue
             with _lock:
                 _state["issues"] += 1
+
+
+def _filed_elsewhere(novel_id: str, serial: int, images: List[str]) -> bool:
+    """Whether any of these pages is one another issue has already."""
+    with ctx.db.session() as sess:
+        own = sq.select(Chapter.id).where(Chapter.novel_id == novel_id, Chapter.serial == serial)
+        found = sess.exec(
+            sq.select(ChapterImage.id)
+            .where(sq.col(ChapterImage.id).in_(images[:500]))
+            .where(sq.col(ChapterImage.chapter_id).not_in(own))
+        ).first()
+    return found is not None
 
 
 def _serials(issues: List[Issue], kept: Dict[str, int]) -> List[int]:

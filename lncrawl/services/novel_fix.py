@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from ..context import ctx
 from ..dao import Novel
+from ..exceptions import ServerErrors
 
 # a title's kind is one of its tags (the Reader reads it from them): a video's,
 # or a comic's, which a site often does not say (a manhwa read in English came
@@ -66,12 +67,12 @@ def fix(
     signal: Optional[Event] = None,
 ) -> Novel:
     novel = ctx.novels.get(novel_id)
-    fixed: Dict[str, Any] = dict((novel.extra or {}).get("fixed") or {})
+    changed: Dict[str, Any] = {}
     if title is not None:
         title = " ".join(title.split())
         if not title:
             raise ValueError("A title needs a name")
-        fixed["title"] = title
+        changed["title"] = title
     if kind is not None:
         video = {str(tag).lower() for tag in novel.tags or []} & {
             name.lower() for name in VIDEO_KINDS.values()
@@ -80,10 +81,11 @@ def fix(
         text = {} if video else TEXT_KINDS
         if kind not in (COMIC_KINDS if novel.manga else {**VIDEO_KINDS, **text}):
             raise ValueError(f"Not a kind: {kind}")
-        fixed["kind"] = kind
+        changed["kind"] = kind
     if picture is None and find_poster:
         from . import posters
 
+        fixed: Dict[str, Any] = {**((novel.extra or {}).get("fixed") or {}), **changed}
         # a kind not changed here is the one its tags say (an anime film is a film)
         film = "movie" in {str(tag).lower() for tag in novel.tags or []}
         show = fixed["kind"] != "movie" if fixed.get("kind") else not film
@@ -92,13 +94,17 @@ def fix(
             raise ValueError("No poster was found under that name and year")
     if picture is not None:
         save_cover(novel, picture)
-        fixed["cover"] = True
-    extra = {**(novel.extra or {}), "fixed": fixed}
-    if title is not None:
-        extra.pop("meta", None)  # renamed: its details are looked up again under the new name
-    novel.extra = extra
-    keep_fixes(novel)
+        changed["cover"] = True
+    # read again: a refresh may have changed the title while its poster was looked for
     with ctx.db.session() as sess:
-        sess.merge(novel)
+        row = sess.get(Novel, novel_id)
+        if row is None:
+            raise ServerErrors.no_such_novel
+        extra = {**(row.extra or {})}
+        extra["fixed"] = {**(extra.get("fixed") or {}), **changed}
+        if title is not None:
+            extra.pop("meta", None)  # renamed: its details are looked up again under the new name
+        row.extra = extra
+        keep_fixes(row)
         sess.commit()
     return ctx.novels.get(novel_id)

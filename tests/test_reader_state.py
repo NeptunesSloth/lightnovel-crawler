@@ -1,6 +1,8 @@
 import unittest
 
+from lncrawl.services import reader_state
 from lncrawl.services.reader_state import merge
+from lncrawl.utils.time_utils import current_timestamp
 
 
 class ReaderStateMergeTests(unittest.TestCase):
@@ -37,6 +39,20 @@ class ReaderStateMergeTests(unittest.TestCase):
             {"stats": {"pc|2026-11-01": {"chapters": 5, "ts": 2}}},
         )
         self.assertEqual(sorted(out["stats"]), ["pc|2026-11-01", "phone|2026-11-01"])
+
+    def test_a_device_with_its_clock_ahead_blocks_nobody(self) -> None:
+        now, year = current_timestamp(), 365 * 24 * 3600 * 1000
+        ahead = {"pos": {"a": {"id": "old", "ts": now + year - 600_000}}}  # read 10 minutes ago
+        sent = reader_state.shifted(ahead, -reader_state.skew(now + year))
+        stored = merge({"pos": {"a": {"id": "new", "ts": now - 60_000}}}, sent)
+        self.assertEqual(stored["pos"]["a"]["id"], "new")
+        # and by its own clock it is told of the newer place
+        told = reader_state.shifted(stored, reader_state.skew(now + year))
+        self.assertGreater(told["pos"]["a"]["ts"], ahead["pos"]["a"]["ts"])
+        # one that says nothing of its clock is not believed past now
+        capped = merge({}, ahead)["pos"]["a"]["ts"]
+        self.assertLessEqual(capped, current_timestamp())
+        self.assertEqual(reader_state.skew(now + 5_000), 0)  # the time a message takes
 
     def test_ignores_malformed_input(self) -> None:
         out = merge({"pos": {"a": "legacy-string"}}, {"pos": None, "favs": "nope", "favitems": []})

@@ -52,6 +52,12 @@ class OpdsCatalogTests(unittest.TestCase):
                 )
             session.commit()
 
+    def test_a_stray_control_character_does_not_break_the_page(self) -> None:
+        self.add("a", ("a-epub", OutputFormat.epub, 1), authors="A\x08nn \U0001f30a")
+        self.assertIn(
+            "<name>Ann \U0001f30a</name>", opds.catalog(q="", page=0, _=None).body.decode()
+        )
+
     def entries(self, q: str = "", page: int = 0) -> dict:
         feed = ET.fromstring(opds.catalog(q=q, page=page, _=None).body)
         return {

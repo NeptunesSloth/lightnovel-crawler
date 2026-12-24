@@ -3,10 +3,16 @@
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 from typing import Dict
 import unittest
+from unittest.mock import patch
 
-from lncrawl.services import own_audio
+import sqlmodel as sq
+import test_novel_repair
+
+from lncrawl.dao import Novel
+from lncrawl.services import importer, own_audio
 
 _EXE = own_audio.ffmpeg()
 
@@ -62,6 +68,31 @@ class OwnAudioTests(unittest.TestCase):
         own_audio._place(source, target)
         own_audio._place(source, target)  # added again: left as it is
         self.assertEqual(target.read_bytes(), source.read_bytes())
+
+    def test_an_album_added_in_parts_keeps_every_track(self) -> None:
+        fixture = test_novel_repair.NovelRepairTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.ctx.tags = SimpleNamespace(insert=lambda tags: None)
+        for module in (importer, own_audio):
+            fixture.stack.enter_context(patch.object(module, "ctx", fixture.ctx))
+        for disc in ("1", "2"):
+            tags = {"album": "Hits", "disc": disc, "track": "1", "title": "Intro"}
+            _song(self.root / f"CD{disc}" / "a.mp3", {**tags, "comment": disc * 5000})
+        _song(self.root / "loose" / "b.mp3", {"album": "Hits"})
+
+        def add(*folders: str) -> Dict[str, bytes]:
+            for folder in folders:
+                (album,) = own_audio.plans(self.root / folder)
+                own_audio._add_album(str(_EXE), album, "music")
+            with fixture.ctx.db.session() as sess:
+                novel = sess.exec(sq.select(Novel).where(Novel.title == "Hits")).one()
+            return {n: f.read_bytes() for n, f in own_audio._stored(novel.id).items()}
+
+        stored = add("CD1", "CD2", "loose")
+        own = [next((self.root / f).iterdir()).read_bytes() for f in ("CD1", "CD2", "loose")]
+        self.assertEqual(stored, dict(enumerate(own, start=1)))
+        self.assertEqual(add("loose", "CD2", "CD1"), stored)  # again: nothing twice
 
 
 if __name__ == "__main__":
