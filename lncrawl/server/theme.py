@@ -143,13 +143,23 @@ THEME_CSS = """
   #novel-banner i { position: absolute; inset: -40px; background-size: cover; background-position: center 30%; filter: blur(30px) brightness(.55); }
   #view-novel #novel-cover { float: left; width: 200px; height: auto; aspect-ratio: 2 / 3; object-fit: cover; margin: -110px 28px 14px 24px; position: relative; border-radius: 8px; border: 0; box-shadow: 0 14px 34px -12px rgba(0,0,0,.9); }
   #view-novel #novel-title { font-size: 32px; line-height: 1.15; margin: 18px 0 6px; }
+  /* the title page opens as home does: the title over a wide wash of its cover, and one button */
+  #view-novel { max-width: 1280px; position: relative; z-index: 0; }
+  #novel-banner { height: 400px; margin-bottom: -300px; z-index: -1; }
+  #novel-banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, var(--bg), rgba(16,17,20,0) 75%), linear-gradient(90deg, rgba(16,17,20,.55), rgba(16,17,20,0) 70%); }
+  #view-novel #novel-cover { width: 220px; margin: 0 32px 18px 32px; }
+  #view-novel #novel-title { font-size: 46px; margin: 50px 0 10px; color: #fff; text-shadow: 0 2px 18px rgba(0,0,0,.55); }
+  #view-novel #novel-meta { color: rgba(255,255,255,.84); font-size: 15px; margin-bottom: 16px; }
+  #view-novel #fav-btn { background: rgba(255,255,255,.14); color: #fff; padding: 11px 18px; border-radius: 8px; font-weight: 600; }
+  #view-novel #novel-synopsis { font-size: 16px; }
   #view-novel #continue-btn { background: var(--lamp); color: var(--lamp-ink); font-weight: 700; padding: 11px 20px; border-radius: 8px; }
   @media (max-width: 720px) {
     .home-hero { grid-template-columns: 1fr; } .home-now { padding: 20px; gap: 16px; } .home-now img.big { width: 104px; } .home-now h2 { font-size: 24px; }
     .home-item { flex-basis: 128px; width: 128px; }
     .home-kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     .home-kinds button { flex: none; padding: 10px 10px 12px; }
-    #novel-banner { height: 150px; } #view-novel #novel-cover { width: 120px; margin: -70px 16px 10px 8px; } #view-novel #novel-title { font-size: 24px; }
+    #novel-banner { height: 240px; margin-bottom: -200px; } #view-novel #novel-cover { width: 120px; margin: 0 16px 10px 10px; } #view-novel #novel-title { font-size: 24px; margin-top: 8px; }
+    #view-novel #continue-btn, #view-novel #fav-btn { padding: 9px 12px; margin: 0 6px 8px 0 !important; }
   }
   @media (prefers-reduced-motion: reduce) { .home-item, .home-item img { transition: none; } .home-item:hover { transform: none; } }
 """

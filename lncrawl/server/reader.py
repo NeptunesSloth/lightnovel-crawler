@@ -615,6 +615,8 @@ _READER_HTML = """<!DOCTYPE html>
     <img id="novel-cover" class="hidden" alt="" />
     <h2 id="novel-title"></h2>
     <p class="meta muted" id="novel-meta"></p>
+    <button id="continue-btn" class="primary hidden" style="margin-bottom:12px">▶ Continue reading</button>
+    <button id="fav-btn" style="margin:0 0 12px 8px" title="Add to favorites">☆ Favorite</button>
     <p class="meta muted" id="novel-completeness" aria-live="polite"></p>
     <button id="getch-btn" class="hidden" style="margin-bottom:12px">⬇ Download all chapters</button>
     <button id="peek-btn" class="hidden secondary" style="margin-bottom:12px" title="Shows the start of the first chapter, or its first pages, straight from the site. Nothing is saved.">👁 Look inside first</button>
@@ -628,8 +630,6 @@ _READER_HTML = """<!DOCTYPE html>
     <p id="novel-synopsis"></p>
     <p id="novel-credits" class="muted hidden"></p>
     <div style="clear:both"></div>
-    <button id="continue-btn" class="primary hidden" style="margin-bottom:12px">▶ Continue reading</button>
-    <button id="fav-btn" style="margin:0 0 12px 8px" title="Add to favorites">☆ Favorite</button>
     <button id="heal-btn" class="hidden" style="margin:0 0 12px 8px" title="Get the missing chapters: from a copy in your library, then this novel's own site, then other sites that have it">✨ Fill missing chapters</button>
     <button id="deep-btn" class="hidden" style="margin:0 0 12px 8px" title="Search other sites for the missing chapters and download them">🔍 Find missing on other sites</button>
     <button id="merge-btn" class="hidden" style="margin:0 0 12px 8px" title="Combine all copies of this title into the most complete one">⧉ Merge copies</button>
