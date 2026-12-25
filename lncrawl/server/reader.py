@@ -287,6 +287,30 @@ _READER_HTML = """<!DOCTYPE html>
   body.reading.bars-off .topbar { transform: translateY(-100%); }
   body.reading.bars-off .reader-nav { transform: translateY(170%); opacity: 0; pointer-events: none; }
   #reader-pos { font-size: 13px; font-variant-numeric: tabular-nums; }
+  /* a comic a page (or two) at a time: the chapter's own images, only those shown not hidden */
+  body.paged { overflow: hidden; }
+  #reader-content.paged {
+    position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); font-size: 0 !important; line-height: 0; user-select: none; -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+  #reader-content.paged.rtl { flex-direction: row-reverse; }
+  #reader-content.paged *:not(img) { display: contents; }
+  #reader-content.paged img { display: none; }
+  #reader-content.paged img.shown {
+    display: block; height: 100%; width: auto; max-width: 100%; min-width: 0; min-height: 0; margin: 0;
+    object-fit: contain; border-radius: 0; font-size: 14px; line-height: 1.4; color: var(--dim);
+  }
+  #reader-content.paged.two img.shown { max-width: 50%; }
+  #reader-content.paged img.shown.pending { width: 50%; background: none; }
+  #page-range { flex: 1 1 100%; margin: 4px 6px 0; accent-color: var(--lamp); }
+  #page-range.rtl { direction: rtl; }
+  body.paged .reader-nav {
+    position: fixed; z-index: 10; left: 12px; right: 12px; bottom: max(10px, env(safe-area-inset-bottom));
+    max-width: 640px; margin: 0 auto; flex-wrap: wrap; justify-content: space-between; gap: 6px; border-radius: 22px;
+  }
+  body.paged .reader-nav .spacer { display: none; }
+  body.paged .reader-nav button { padding-left: 11px; padding-right: 11px; white-space: nowrap; }
 
   #auth { max-width: 380px; margin: 70px auto; }
   #auth h2 { font-family: var(--serif); font-weight: 500; font-size: 30px; margin: 0 0 6px; }
@@ -294,6 +318,7 @@ _READER_HTML = """<!DOCTYPE html>
   /* the Aa panel and the translation pop-up */
   #aa-panel {
     position: fixed; top: 60px; right: 16px; z-index: 30; width: 290px;
+    max-height: calc(100vh - 76px); overflow-y: auto;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
     padding: 14px 16px; box-shadow: 0 18px 40px -16px var(--shade);
   }
@@ -391,6 +416,7 @@ _READER_HTML = """<!DOCTYPE html>
   <div id="search-wrap" style="flex:1;max-width:380px"><input id="search" type="text" placeholder="Search title, author, description, tags…" /></div>
   <a class="back" href="/downloads" target="_blank" id="downloads-link" title="Every download: progress, pause, resume">⤓ Downloads</a>
   <a class="back" href="/tools" target="_blank" id="tools-link">Tools</a>
+  <button id="mode-btn" class="hidden" title="Read this comic page by page, or scroll through it"></button>
   <button id="fit-btn" class="hidden" title="Image fit mode">Fit: width</button>
   <button id="aa-btn" class="hidden" title="Reading settings">Aa</button>
 </div>
@@ -404,7 +430,12 @@ _READER_HTML = """<!DOCTYPE html>
   <div class="aa-row"><span class="aa-label">Font</span><span class="tags" id="aa-font"></span></div>
   <div class="aa-row"><span class="aa-label">Width</span><span class="tags" id="aa-width"></span></div>
   <div class="aa-row"><span class="aa-label">Spacing</span><span class="tags" id="aa-spacing"></span></div>
-  <div class="aa-row" title="How manga pages are shown"><span class="aa-label">Pages</span><span class="tags" id="aa-fit"></span></div>
+  <div id="aa-comic" class="hidden">
+    <div class="aa-row" title="For this title. Auto: manga and comics by the page, manhwa and manhua scrolling"><span class="aa-label">This comic</span><span class="tags" id="aa-view"></span></div>
+    <div class="aa-row" title="For this title: which way its pages turn"><span class="aa-label">Reads</span><span class="tags" id="aa-dir"></span></div>
+    <div class="aa-row" title="On a wide screen, two pages side by side. Shift them by one if the two halves of a picture are apart"><span class="aa-label">Wide screen</span><span class="tags" id="aa-spread"></span></div>
+  </div>
+  <div class="aa-row" title="How comic pages are shown when scrolling"><span class="aa-label">Scrolling</span><span class="tags" id="aa-fit"></span></div>
   <div class="aa-row" title="A tap near the left or right edge scrolls a screen up or down; past the end, the next chapter"><span class="aa-label">Tap edges</span><span class="tags" id="aa-tap"></span></div>
   <div class="aa-row"><span class="aa-label">Tap translate <small class="muted">(to English)</small></span><span class="tags" id="aa-trans"></span></div>
 </div>
@@ -712,6 +743,7 @@ _READER_HTML = """<!DOCTYPE html>
     <h2 id="reader-title"></h2>
     <div id="reader-content"></div>
     <div class="reader-nav">
+      <input id="page-range" class="hidden" type="range" min="1" value="1" aria-label="Page" />
       <button id="prev-btn">&larr; Prev</button>
       <div class="spacer" style="flex:1"></div>
       <button id="bmk-btn" title="Bookmark this spot">🔖</button>
@@ -731,7 +763,7 @@ _READER_HTML = """<!DOCTYPE html>
   var REFRESH = "lncrawl_reader_refresh";  // { novelId: last info-refresh ts }
   var HEALED = "lncrawl_reader_autoheal";  // { novelId: last auto-heal attempt ts }
   var UPD = "lncrawl_reader_updates";  // { novelId: {found, ts} } new chapters found
-  var PREFS = "lncrawl_reader_prefs";  // { theme, font, width, translate, fit }
+  var PREFS = "lncrawl_reader_prefs";  // { theme, font, width, translate, fit, spread, comics: { novelId: {view, dir} } }
   var FAV = "lncrawl_reader_favs";  // [novelId, ...]
   var BMK = "lncrawl_reader_bookmarks";  // { novelId: [{id, serial, scroll, title, ts}] }
 
@@ -1068,7 +1100,7 @@ _READER_HTML = """<!DOCTYPE html>
   }
 
   var els = {};
-  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-nsfw-pin","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-top","unf-unranked","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","peek-btn","peek-box","lib-clear","lib-cats",
+  ["nav-back","search","lib-finish","lib-without","lib-rank","skip-btn","unskip-link","read-progress","aa-spacing","aa-fit","aa-tap","aa-comic","aa-view","aa-dir","aa-spread","mode-btn","page-range","chap-jump-wrap","chap-jump","chap-jump-go","chap-jump-here","chap-jump-start","view-library","lib-continue-wrap","lib-continue","lib-continue-all","lib-sort","lib-kind","lib-tag","lib-tag-list","lib-source","lib-lang","lib-progress","lib-state","lib-favonly","lib-len","lib-len-custom","lib-len-min","lib-len-max","lib-nobl","lib-nonsfw","lib-nsfw-pin","lib-dupes","lib-shelf","lib-filters-btn","lib-filters","lib-more","lib-stats-btn","lib-stats","lib-stats-note","lib-stats-body","lib-shelves-btn","lib-shelves","lib-shelves-list","lib-backup","lib-restore","lib-restore-file","lib-auto-btn","lib-auto","auto-on","auto-scope","auto-dl","auto-notify","auto-note","rate-box","prog-done","prog-unread","prog-set","shelf-btn","shelf-box","lib-fill","lib-views","lib-view-save","lib-view-del","lib-web-btn","lib-web-row","lib-web-scope","offline-btn","ebook-btn","offline-msg","lib-web","lib-web-status","lib-web-stop","lib-web-list","lib-bmks-btn","lib-bmks","lib-bmks-count","lib-bmks-list","lib-nomtl","lib-noch","lib-dl","lib-layout","lib-getch","lib-unfinished","lib-unf","unf-pick","unf-details","unf-partial","unf-all","unf-note","unf-top","unf-unranked","unf-go","unf-close","unf-progress","unf-bar","unf-text","lib-getsel","lib-here","lib-todrive","getch-btn","peek-btn","peek-box","lib-clear","lib-cats",
    "lib-update","lib-status","lib-list","view-novel","novel-cover","novel-title","novel-meta","novel-tags",
    "novel-synopsis","continue-btn","heal-btn","heal-msg","chap-list","chap-more-wrap","chap-more",
    "view-reader","reader-title","reader-content","prev-btn","next-btn","reader-pos","font-up",
@@ -1095,6 +1127,7 @@ _READER_HTML = """<!DOCTYPE html>
       els["reader-content"].querySelectorAll("video, audio").forEach(function (m) { m.pause(); });
       els["aa-panel"].classList.add("hidden");
       els["fit-btn"].classList.add("hidden");
+      closePages();
       hideTransPop();
     }
   }
@@ -4175,6 +4208,7 @@ _READER_HTML = """<!DOCTYPE html>
     els["reader-title"].textContent = "Loading…";
     els["reader-content"].innerHTML = "";
     els["reader-pos"].textContent = "";
+    closePages();
     hideTransPop();
     window.scrollTo(0, 0);
     readChapter(chapterId).then(function (res) {
@@ -4186,24 +4220,17 @@ _READER_HTML = """<!DOCTYPE html>
       els["reader-content"].innerHTML = res.content || "<p class='muted'>No content available for this chapter.</p>";
       els["reader-pos"].textContent = "#" + (ch.serial || "");
       current.chapterId = chapterId;  // before the pages load: they stop if the chapter changes
-      var imgCount = hydrateImages(els["reader-content"], chapterId);
-      var hasVideo = hydrateVideo(els["reader-content"], novel, chapterId, res.next_id);
-      els["fit-btn"].classList.toggle("hidden", imgCount < 2);
-      applyFit();
-      savePos(novel.id, chapterId, ch.serial);
-      addStat(1, 0);
-      // resume mid-chapter where reading stopped (savePos keeps the saved
-      // fraction when re-opening the same chapter, resets it on a new one);
-      // an explicit scrollTo (from a bookmark) wins
+      // resume mid-chapter where reading stopped (kept for the same chapter, none for a
+      // new one); an explicit scrollTo (from a bookmark) wins
       var pe = posOf(novel.id);
-      var frac = (typeof scrollTo === "number" && scrollTo > 0) ? scrollTo
-        : ((pe && pe.id === chapterId && pe.scroll > 0.01) ? pe.scroll : 0);
-      if (frac > 0) {
-        setTimeout(function () {
-          var max = document.documentElement.scrollHeight - window.innerHeight;
-          if (max > 0) window.scrollTo(0, frac * max);
-        }, 60);
-      }
+      var kept = scrollTo || (pe && pe.id === chapterId && pe.scroll) || 0;
+      paged.serial = ch.serial; paged.prev = res.previous_id;
+      var imgCount = hydrateImages(els["reader-content"], chapterId, kept);
+      var hasVideo = hydrateVideo(els["reader-content"], novel, chapterId, res.next_id);
+      savePos(novel.id, chapterId, ch.serial);
+      layPages();
+      addStat(1, 0);
+      if (kept > 0.01 && !paged.on) setTimeout(function () { scrollToPlace(kept); }, 60);
       // a short text chapter that fits on screen never scrolls, so count it
       // read in full; manga pages load later and always scroll
       if (!imgCount && !hasVideo) {
@@ -4423,7 +4450,7 @@ _READER_HTML = """<!DOCTYPE html>
   // Manga images are stored as <img src="images/<id>.jpg">; fetch each through
   // the authenticated image endpoint (via the shared blob cache, so preloaded
   // chapters render instantly) and swap in an object URL. Returns image count.
-  function hydrateImages(root, chapterId) {
+  function hydrateImages(root, chapterId, place) {
     // in page order, four at a time: all of them at once made the first pages
     // wait behind the last, and each page that arrived pushed the rest down
     var todo = [];
@@ -4437,16 +4464,23 @@ _READER_HTML = """<!DOCTYPE html>
       img.classList.add("pending");
       todo.push({ img: img, id: m[1] });
     });
-    var next = 0, shown = chapterId;
+    paged.imgs = todo.map(function (item) { return item.img; });
+    paged.at = Math.round(place * Math.max(0, todo.length - 1));
+    var shown = chapterId, left = todo.slice();
     function one() {
-      if (next >= todo.length || current.chapterId !== shown) return;
-      var item = todo[next++];
+      if (!left.length || current.chapterId !== shown) return;
+      // by the page, the one being read first, then those after it
+      var from = paged.on ? left.findIndex(function (x) { return todo.indexOf(x) >= paged.at; }) : 0;
+      var item = left.splice(Math.max(0, from), 1)[0];
       cacheImage(item.id, chapterId)
         .then(function (u) {
-          item.img.onload = function () { item.img.classList.remove("pending"); };
+          item.img.onload = function () {
+            item.img.classList.remove("pending");
+            if (current.chapterId === shown) layPages();  // its shape is known now
+          };
           item.img.src = u;
         })
-        .catch(function () { item.img.classList.remove("pending"); item.img.alt = "(image unavailable)"; })
+        .catch(function () { item.img.classList.remove("pending"); item.img.dataset.gone = "1"; item.img.alt = "(image unavailable)"; })
         .then(one);
     }
     for (var i = 0; i < 4; i++) one();
@@ -4479,15 +4513,16 @@ _READER_HTML = """<!DOCTYPE html>
     els["lib-nonsfw"].checked = hideNSFW();  // set on another device, synced here
     applyFit();
   }
-  function chipRow(el, options, key, def) {
+  function chipRow(el, options, key, def, save) {
     el.innerHTML = "";
-    var val = prefs[key] || def;
+    var val = (save ? comicPref() : prefs)[key] || def;
     options.forEach(function (opt) {
       var chip = document.createElement("span");
       chip.className = "chip" + (val === opt.v ? " active" : "");
       chip.textContent = opt.t;
       chip.addEventListener("click", function () {
-        prefs[key] = opt.v; savePrefs(prefs); renderAaPanel(); applyPrefs();
+        if (save) save(key, opt.v); else { prefs[key] = opt.v; savePrefs(prefs); }
+        renderAaPanel(); applyPrefs();
       });
       el.appendChild(chip);
     });
@@ -4499,6 +4534,12 @@ _READER_HTML = """<!DOCTYPE html>
     chipRow(els["aa-trans"], [{v:"",t:"Off"},{v:"on",t:"On"}], "translate", "");
     chipRow(els["aa-spacing"], [{v:"compact",t:"Compact"},{v:"normal",t:"Normal"},{v:"airy",t:"Airy"}], "spacing", "normal");
     chipRow(els["aa-fit"], [{v:"width",t:"Fit width"},{v:"height",t:"Fit height"},{v:"strip",t:"Strip"}], "fit", "width");
+    els["aa-comic"].classList.toggle("hidden", !isPages());
+    if (isPages()) {
+      chipRow(els["aa-view"], [{v:"",t:"Auto"},{v:"page",t:"Pages"},{v:"scroll",t:"Scroll"}], "view", "", setComicPref);
+      chipRow(els["aa-dir"], [{v:"rtl",t:"Right to left"},{v:"ltr",t:"Left to right"}], "dir", rightToLeft() ? "rtl" : "ltr", setComicPref);
+      chipRow(els["aa-spread"], [{v:"",t:"Two pages"},{v:"shift",t:"Shifted"},{v:"one",t:"One page"}], "spread", "");
+    }
     chipRow(els["aa-tap"], [{v:"",t:"Off"},{v:"on",t:"On"}], "tapturn", "");
   }
   els["aa-btn"].addEventListener("click", function (e) {
@@ -4511,9 +4552,161 @@ _READER_HTML = """<!DOCTYPE html>
     // by the time this runs: that is still a click inside the panel
     if (!els["aa-panel"].classList.contains("hidden") && e.target.isConnected &&
         !els["aa-panel"].contains(e.target) && e.target !== els["aa-btn"]) {
+      e.closedPanel = true;  // that is all this click does: it does not turn the page too
       els["aa-panel"].classList.add("hidden");
     }
   });
+
+  // ---- Comics by the page ----
+  // The chapter's own images, one or two shown at a time. "at" is the page being
+  // read; a place in a chapter is kept as a part of it (0 to 1) here and when
+  // scrolling, so it carries over between the two, and between devices.
+  var paged = { on: false, imgs: [], at: 0, turned: false, tall: false };
+  function isPages() { return paged.imgs.length > 1 && !!(current.novel && current.novel.manga); }
+  function comicPref() { return (current.novel && (prefs.comics || {})[current.novel.id]) || {}; }
+  function setComicPref(key, value) {
+    var mine = Object.assign({}, comicPref()), all = Object.assign({}, prefs.comics);
+    if (value) mine[key] = value; else delete mine[key];
+    if (Object.keys(mine).length) all[current.novel.id] = mine; else delete all[current.novel.id];
+    prefs.comics = all; savePrefs(prefs);
+  }
+  function rightToLeft() {
+    var dir = comicPref().dir;
+    return dir ? dir === "rtl" : !!current.novel.rtl || mediaType(current.novel) === "manga";
+  }
+  function wantsPages() {
+    if (!isPages()) return false;
+    var view = comicPref().view;
+    if (view) return view === "page";
+    var kind = mediaType(current.novel);
+    if (kind === "manhwa" || kind === "manhua" || paged.tall) return false;
+    if (/web ?toon|long ?strip/i.test((current.novel.tags || []).join(" "))) return false;
+    return els["reader-content"].textContent.trim().length < 300;  // words to read among the pages
+  }
+  function ratio(img) { return img.naturalWidth ? img.naturalHeight / img.naturalWidth : 1.4; }
+  // the pages in ones and twos, as they are shown
+  function spreads() {
+    var n = paged.imgs.length, out = [], i = 0;
+    var two = prefs.spread !== "one" && window.innerWidth >= 800 && window.innerHeight >= 500 &&
+      window.innerWidth > window.innerHeight * 1.1;
+    function pairs(k) { return k < n && ratio(paged.imgs[k]) > 1; }  // a wide picture is two pages already
+    while (i < n) {
+      var alone = !two || (i === 0 && prefs.spread !== "shift") || !pairs(i) || !pairs(i + 1);
+      out.push(alone ? [i] : [i, i + 1]);
+      i += alone ? 1 : 2;
+    }
+    return out;
+  }
+  function spreadAt(all) { return all.findIndex(function (s) { return s.indexOf(paged.at) >= 0; }); }
+  function place() {
+    if (paged.on) {
+      var all = spreads(), s = all[spreadAt(all)], last = paged.imgs.length - 1;
+      return s[s.length - 1] === last ? 1 : s[0] / last;
+    }
+    var max = document.documentElement.scrollHeight - window.innerHeight;
+    return max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+  }
+  function scrollToPlace(frac) {
+    var max = document.documentElement.scrollHeight - window.innerHeight;
+    if (max > 0) window.scrollTo(0, frac * max);
+  }
+  // Pages or scrolling, whichever this title wants; the place is kept when that changes.
+  function layPages() {
+    if (!paged.turned && !paged.tall) {  // strips cut in long pieces, whatever its tags say
+      paged.tall = paged.imgs.filter(function (img) { return ratio(img) > 2.2; }).length > 1;
+    }
+    var want = wantsPages(), was = paged.on, at = want !== was ? place() : 0;
+    if (want && !was && at) paged.at = Math.round(at * (paged.imgs.length - 1));
+    paged.on = want;
+    document.body.classList.toggle("paged", want);
+    els["reader-content"].classList.toggle("paged", want);
+    els["page-range"].classList.toggle("hidden", !want);
+    chapterButtons(want ? " ch." : "");  // by the page, "Next" alone reads as the next page
+    els["mode-btn"].classList.toggle("hidden", !isPages());
+    els["mode-btn"].textContent = want ? "View: pages" : "View: scroll";
+    els["fit-btn"].classList.toggle("hidden", want || paged.imgs.length < 2);
+    if (want) drawPages();
+    else if (was) { els["reader-pos"].textContent = "#" + (paged.serial || ""); setTimeout(function () { scrollToPlace(at); }, 60); }
+  }
+  function chapterButtons(what) {
+    els["prev-btn"].textContent = "← Prev" + what;
+    els["next-btn"].textContent = "Next" + what + " →";
+  }
+  function drawPages() {
+    var all = spreads(), k = spreadAt(all), s = all[k], n = paged.imgs.length, rtl = rightToLeft();
+    paged.imgs.forEach(function (img, i) {
+      img.classList.toggle("shown", s.indexOf(i) >= 0);
+      img.alt = "Page " + (i + 1) + " of " + n + (img.dataset.gone ? " could not be loaded" : "");
+    });
+    els["reader-content"].classList.toggle("rtl", rtl);
+    els["reader-content"].classList.toggle("two", s.length > 1);
+    els["reader-pos"].textContent = "#" + (paged.serial || "") + " · " + s.map(function (i) { return i + 1; }).join("–") + " / " + n;
+    els["page-range"].max = n; els["page-range"].value = s[0] + 1;
+    els["page-range"].classList.toggle("rtl", rtl);
+    els["read-progress"].style.width = 100 * (k + 1) / all.length + "%";
+    if (k === all.length - 1) saveScroll(current.novel.id, current.chapterId, 1);
+  }
+  function showPage(at) {
+    paged.at = Math.max(0, Math.min(paged.imgs.length - 1, at));
+    paged.turned = true;
+    drawPages();
+    saveScroll(current.novel.id, current.chapterId, place());
+  }
+  function turnPage(by) {
+    var all = spreads(), to = all[spreadAt(all) + by];
+    if (to) { showPage(to[0]); document.body.classList.add("bars-off"); }
+    else if (by > 0 && !els["next-btn"].disabled) els["next-btn"].click();
+    else if (by < 0 && paged.prev) openChapter(paged.prev, 1);  // back into its last page
+    else document.body.classList.remove("bars-off");
+  }
+  function closePages() {
+    paged = { on: false, imgs: [], at: 0, turned: false, tall: false };
+    document.body.classList.remove("paged");
+    chapterButtons("");
+    els["reader-content"].classList.remove("paged", "rtl", "two");
+    ["mode-btn", "page-range"].forEach(function (id) { els[id].classList.add("hidden"); });
+  }
+  els["mode-btn"].addEventListener("click", function () {
+    setComicPref("view", paged.on ? "scroll" : "page");
+    layPages();
+    if (!els["aa-panel"].classList.contains("hidden")) renderAaPanel();
+  });
+  els["page-range"].addEventListener("input", function () { showPage(this.value - 1); });
+  window.addEventListener("resize", function () { if (paged.on) drawPages(); });
+  // a swipe pulls the next page in from its own side; not while zoomed in, where it looks around
+  var swipe = null;
+  els["reader-content"].addEventListener("touchstart", function (e) {
+    var zoomed = window.visualViewport && window.visualViewport.scale > 1.05;
+    swipe = paged.on && !zoomed && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  els["reader-content"].addEventListener("touchend", function (e) {
+    if (!swipe || !paged.on) return;
+    var dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > 1.5 * Math.abs(dy)) turnPage((dx < 0) === rightToLeft() ? -1 : 1);
+  }, { passive: true });
+  // one turn of the wheel is one page, however long a touchpad goes on sending it
+  var wheelAt = 0;
+  els["reader-content"].addEventListener("wheel", function (e) {
+    if (!paged.on || e.ctrlKey || !e.deltaY) return;
+    var quiet = Date.now() - wheelAt > 180;
+    wheelAt = Date.now();
+    if (quiet) turnPage(e.deltaY > 0 ? 1 : -1);
+  }, { passive: true });
+  // Returns whether the key was for the pages.
+  function pageKey(e) {
+    if (!paged.on || e.ctrlKey || e.altKey || e.metaKey) return false;
+    var onControl = e.target.closest && e.target.closest("button, input, a");
+    var ahead = rightToLeft() ? "ArrowLeft" : "ArrowRight", back = rightToLeft() ? "ArrowRight" : "ArrowLeft";
+    if (e.target === els["page-range"]) return true;  // the slider moves itself
+    if (e.key === ahead || e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && !e.shiftKey && !onControl)) turnPage(1);
+    else if (e.key === back || e.key === "ArrowUp" || e.key === "PageUp" || (e.key === " " && !onControl)) turnPage(-1);
+    else if (e.key === "Home") showPage(0);
+    else if (e.key === "End") showPage(paged.imgs.length - 1);
+    else return false;
+    e.preventDefault();
+    return true;
+  }
 
   // ---- Manga: image fit modes + next-chapter preload ----
   function applyFit() {
@@ -4521,6 +4714,7 @@ _READER_HTML = """<!DOCTYPE html>
     els["reader-content"].classList.toggle("fit-h", fit === "height");
     els["reader-content"].classList.toggle("strip", fit === "strip");
     els["fit-btn"].textContent = "Fit: " + fit;
+    if (paged.imgs.length) layPages();
   }
   els["fit-btn"].addEventListener("click", function () {
     var order = ["width", "height", "strip"];
@@ -4683,8 +4877,7 @@ _READER_HTML = """<!DOCTYPE html>
   }
   els["bmk-btn"].addEventListener("click", function () {
     if (!current.novel || !current.chapterId) return;
-    var max = document.documentElement.scrollHeight - window.innerHeight;
-    var frac = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+    var frac = place();
     var m = loadBmks();
     var list = m[current.novel.id] || (m[current.novel.id] = []);
     list.push({
@@ -4777,6 +4970,7 @@ _READER_HTML = """<!DOCTYPE html>
   document.addEventListener("keydown", function (e) {
     if (els["view-reader"].classList.contains("hidden")) return;
     if (e.key === "Escape") { els["aa-panel"].classList.add("hidden"); document.body.classList.remove("bars-off"); }
+    if (pageKey(e)) return;
     if (e.key === "ArrowRight" && !els["next-btn"].disabled) els["next-btn"].click();
     if (e.key === "ArrowLeft" && !els["prev-btn"].disabled) els["prev-btn"].click();
   });
@@ -4787,12 +4981,18 @@ _READER_HTML = """<!DOCTYPE html>
   // (anywhere on the page, not only the text column: on a wide screen the
   // edges are beside it)
   document.addEventListener("click", function (e) {
-    if (!document.body.classList.contains("reading") || prefs.translate === "on") return;
+    if (!document.body.classList.contains("reading") || (prefs.translate === "on" && !paged.on)) return;
     if (!e.target.isConnected || (e.target.closest &&
         e.target.closest("a, button, input, select, .topbar, .reader-nav, #aa-panel, #trans-pop, #reader-title"))) return;
     var sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed) return;
     var x = e.clientX / window.innerWidth;
+    if (paged.on) {
+      if (e.closedPanel) return;
+      if (x < 0.3 || x > 0.7) turnPage((x < 0.3) === rightToLeft() ? 1 : -1);
+      else document.body.classList.toggle("bars-off");
+      return;
+    }
     if (prefs.tapturn === "on" && (x < 0.3 || x > 0.7)) {
       var room = document.documentElement.scrollHeight - window.innerHeight;
       if (x > 0.7 && window.scrollY >= room - 4) {
@@ -4817,7 +5017,7 @@ _READER_HTML = """<!DOCTYPE html>
   var scrollTimer = null;
   var lastY = 0;
   window.addEventListener("scroll", function () {
-    if (els["view-reader"].classList.contains("hidden")) return;
+    if (els["view-reader"].classList.contains("hidden") || paged.on) return;
     var y = window.scrollY, room = document.documentElement.scrollHeight - window.innerHeight;
     els["read-progress"].style.width = (room > 0 ? Math.min(100, 100 * y / room) : 100) + "%";
     var panelOpen = !els["aa-panel"].classList.contains("hidden");
@@ -4828,9 +5028,7 @@ _READER_HTML = """<!DOCTYPE html>
     if (!current.novel || !current.chapterId) return;
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(function () {
-      var max = document.documentElement.scrollHeight - window.innerHeight;
-      var frac = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-      saveScroll(current.novel.id, current.chapterId, frac);
+      saveScroll(current.novel.id, current.chapterId, place());
     }, 400);
   }, { passive: true });
 

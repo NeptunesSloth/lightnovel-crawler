@@ -569,6 +569,118 @@ async function clearFilters(page) {
     await S.close();
   }
 
+  console.log("Comics by the page");
+  {
+    const C = await open(browser);
+    const id = IDS["Solo Leveling: Ragnarok"];
+    const novel = await C.evaluate(async ([t, i]) => (await fetch("/api/novel/" + i, { headers: { Authorization: "Bearer " + t } })).json(), [TOKEN, id]);
+    let tags = ["Manga"], shape = () => [600, 900];
+    const pages = 8;
+    await C.route(/\/api\/chapter\/m\d\/read/, (r) => {
+      const n = +r.request().url().match(/chapter\/m(\d)/)[1];
+      const content = [...Array(pages).keys()].map((p) => `<p><img src="images/${n}${p + 1}.jpg" alt="x"/></p>`).join("");
+      r.fulfill({ json: { novel: { ...novel, manga: true, tags }, chapter: { id: "m" + n, serial: n, title: "M" + n },
+        content, previous_id: n > 1 ? "m" + (n - 1) : null, next_id: n < 3 ? "m" + (n + 1) : null } });
+    });
+    await C.route(/\/api\/chapter\/image\//, (r) => {
+      const p = r.request().url().match(/image\/(\d)(\d)/), [w, h] = shape(+p[2]);
+      r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#eee"/><text x="40%" y="55%" font-size="160">${p[2]}</text></svg>` });
+    });
+    await C.route(/\/api\/read-history\/add\/m/, (r) => r.fulfill({ json: true }));
+    const pos = () => C.textContent("#reader-pos");
+    const paged = () => C.evaluate(() => document.body.classList.contains("paged"));
+    const left = () => C.$$eval("#reader-content img.shown", (l) => l.map((i) => [i.getBoundingClientRect().x, i.alt.split(" ")[1]])
+      .sort((a, b) => a[0] - b[0]).map((x) => +x[1]));
+    const read = async (chapter, scroll) => {  // from Continue reading, as a reader would
+      await C.evaluate(([i, c, s]) => {
+        const p = JSON.parse(localStorage.getItem("lncrawl_reader_pos") || "{}");
+        p[i] = { id: c, serial: 1, ts: Date.now(), scroll: s };
+        localStorage.setItem("lncrawl_reader_pos", JSON.stringify(p));
+      }, [id, chapter, scroll || 0]);
+      await C.reload();
+      await C.waitForFunction(() => /title\(s\)/.test(document.getElementById("lib-status").textContent));
+      await search(C, "ragnarok");
+      await C.click("#lib-list .libcard >> nth=0"); await C.waitForSelector("#view-novel:not(.hidden)");
+      await C.click("#continue-btn");
+      await C.waitForFunction(() => /^M/.test(document.getElementById("reader-title").textContent));
+      await C.waitForFunction(() => !document.querySelector("#reader-content img.pending"));
+      await C.waitForTimeout(100);
+    };
+    await read("m1");
+    check("a manga opens by the page, its cover alone", (await paged()) && (await pos()) === "#1 · 1 / 8", await pos());
+    await C.keyboard.press("ArrowLeft");
+    check("the left arrow goes on, two pages side by side, right to left",
+      JSON.stringify(await left()) === "[3,2]", [await pos(), await left()]);
+    if (process.env.SHOTS) { await C.waitForTimeout(400); await C.screenshot({ path: process.env.SHOTS + "/pages-two.png" }); }
+    await C.mouse.click(100, 450);
+    check("a click on the left edge goes on", (await pos()) === "#1 · 4–5 / 8", await pos());
+    await C.mouse.click(1200, 450);
+    check("a click on the right edge goes back", (await pos()) === "#1 · 2–3 / 8", await pos());
+    await C.mouse.click(640, 450); await C.waitForTimeout(400);
+    check("the middle brings the bars", !(await C.evaluate(() => document.body.classList.contains("bars-off"))));
+    if (process.env.SHOTS) await C.screenshot({ path: process.env.SHOTS + "/pages-bars.png" });
+    await C.click("#aa-btn");
+    if (process.env.SHOTS) await C.screenshot({ path: process.env.SHOTS + "/pages-aa.png" });
+    await C.click("#aa-spread .chip >> text=Shifted");
+    check("shifted, the pairs start from the first page", (await pos()) === "#1 · 1–2 / 8", await pos());
+    await C.click("#aa-spread .chip >> text=One page");
+    await C.mouse.click(100, 450);
+    check("a click that closes the settings turns no page", (await C.isHidden("#aa-panel")) && (await pos()) === "#1 · 2 / 8", await pos());
+    await C.click("#aa-btn"); await C.click("#aa-spread .chip >> text=Two pages");
+    await C.click("#aa-dir .chip >> text=Left to right"); await C.keyboard.press("Escape");
+    check("left to right, for this title", JSON.stringify(await left()) === "[2,3]", await left());
+    await C.keyboard.press("ArrowRight");
+    check("the right arrow goes on then", (await pos()) === "#1 · 4–5 / 8", await pos());
+    await C.keyboard.press("Escape"); await C.waitForTimeout(300); await C.click("#mode-btn"); await C.waitForTimeout(300);
+    const mid = await C.evaluate(() => window.scrollY / (document.documentElement.scrollHeight - window.innerHeight));
+    check("switched to scrolling, it is at the same place", !(await paged()) && Math.abs(mid - 3 / 7) < 0.05, mid);
+    await C.keyboard.press("Escape"); await C.waitForTimeout(300); await C.click("#mode-btn");
+    check("and back", (await paged()) && (await pos()) === "#1 · 4–5 / 8", await pos());
+    await C.keyboard.press("End"); await C.keyboard.press("ArrowRight");
+    await C.waitForFunction(() => /^#2 · 1 /.test(document.getElementById("reader-pos").textContent));
+    await C.keyboard.press("ArrowLeft");
+    await C.waitForFunction(() => /^#1 · /.test(document.getElementById("reader-pos").textContent));
+    check("past the end is the next chapter, and back is the last page of this one", (await pos()) === "#1 · 8 / 8", await pos());
+    await C.$eval("#page-range", (r) => { r.value = 5; r.dispatchEvent(new Event("input")); });
+    check("the slider goes to a page", (await pos()) === "#1 · 4–5 / 8", await pos());
+    await read("m1", 3 / 7);
+    check("it opens again where it was left", (await pos()) === "#1 · 4–5 / 8", await pos());
+
+    shape = (p) => (p === 4 ? [1200, 900] : [600, 900]);
+    await read("m2", 3 / 7);
+    check("a wide picture is shown alone", (await pos()) === "#2 · 4 / 8", await pos());
+
+    await C.evaluate(() => localStorage.removeItem("lncrawl_reader_prefs"));
+    await C.setViewportSize({ width: 390, height: 800 });
+    shape = () => [600, 900];
+    await read("m2");
+    check("a phone shows one page", (await pos()) === "#2 · 1 / 8", await pos());
+    const swipe = (dx) => C.$eval("#reader-content", (c, d) => {
+      const at = (x) => [new Touch({ identifier: 1, target: c, clientX: x, clientY: 300 })];
+      c.dispatchEvent(new TouchEvent("touchstart", { touches: at(200), changedTouches: at(200) }));
+      c.dispatchEvent(new TouchEvent("touchend", { changedTouches: at(200 + d) }));
+    }, dx);
+    await swipe(120);
+    check("a swipe to the right pulls in the next page of a manga", (await pos()) === "#2 · 2 / 8", await pos());
+    await swipe(-120);
+    check("and one to the left the page before", (await pos()) === "#2 · 1 / 8", await pos());
+    await C.mouse.click(195, 400); await C.waitForTimeout(400);
+    if (process.env.SHOTS) await C.screenshot({ path: process.env.SHOTS + "/pages-phone.png" });
+    const wide = await C.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check("nothing runs off the side", wide <= 1, wide);
+    const tops = await C.$$eval(".reader-nav button", (l) => new Set(l.map((b) => { const r = b.getBoundingClientRect(); return Math.round((r.y + r.height / 2) / 8); })).size);
+    check("the chapter buttons stay on one row", tops === 1 && /Next ch/.test(await C.textContent("#next-btn")), tops);
+    tags = ["Manhwa"]; await read("m2");
+    check("a manhwa scrolls", !(await paged()) && (await C.isVisible("#mode-btn")) && (await pos()) === "#2", await pos());
+    if (process.env.SHOTS) await C.screenshot({ path: process.env.SHOTS + "/scroll-phone.png" });
+    tags = ["Manga"]; shape = () => [600, 3000]; await read("m2");
+    check("so do long strips tagged as manga", !(await paged()));
+    await C.keyboard.press("Escape"); await C.waitForTimeout(300); await C.click("#nav-back");
+    check("leaving it leaves the pages", !(await paged()) && (await C.isHidden("#mode-btn")));
+    check("no errors by the page", C.errors.length === 0, C.errors);
+    await C.close();
+  }
+
   console.log("Turning pages");
   {
     const R = await open(browser);
