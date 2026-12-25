@@ -355,6 +355,12 @@ _TOOLS_HTML = """<!DOCTYPE html>
     position: absolute; left: 8px; top: 8px; background: var(--kind); color: var(--ink);
     font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
   }
+  .pick-art .owned, .pick-art .ticked { z-index: 1; }  /* the cover comes later, and covered them */
+  .pick-art .owned.part { background: var(--raised); color: var(--paper); border: 1px solid var(--kind); }
+  /* what is here already steps back, so what is new stands out */
+  .pick-card.have .pick-art img, .pick-card.have .pick-name { opacity: .45; }
+  .pick-card.have:hover .pick-art img, .pick-card.have:hover .pick-name { opacity: 1; }
+  .pick-grid.only-new .pick-card.have { display: none; }
   .pick-name { padding: 9px 11px 3px; font-size: 14px; line-height: 1.3; font-weight: 600;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .pick-info { padding: 0 11px 6px; font-size: 12.5px; color: var(--faint);
@@ -621,6 +627,7 @@ _TOOLS_HTML = """<!DOCTYPE html>
       <button id="pick-search">Search</button>
     </div>
     <p class="muted" id="pick-note" role="status"></p>
+    <div class="row checkbox" style="align-items:center"><input type="checkbox" id="pick-new" style="margin:0" /><label for="pick-new" style="margin:0">Hide what I already have <span id="pick-owned" class="muted"></span></label></div>
     <div id="pick-results" class="pick-grid"></div>
     <button id="pick-more-btn" class="secondary hidden" style="margin-top:14px">Show more</button>
     <div id="pick-basket" class="pick-basket hidden">
@@ -3594,9 +3601,16 @@ _TOOLS_HTML = """<!DOCTYPE html>
     card.title = item.title;
     var art = document.createElement("div"); art.className = "pick-art";
     pickArt(art, item.title, item.cover, site);
-    if (item.in_library) { var owned = document.createElement("span"); owned.className = "owned"; owned.textContent = "in your library"; art.appendChild(owned); }
+    var have = item.have;  // from this site, or the same title from another
+    if (have) {
+      var whole = have.total > 0 && have.done >= have.total, owned = document.createElement("span");
+      owned.className = "owned" + (whole ? "" : " part");
+      owned.textContent = whole ? "\u2713 You have it" : "You have " + have.done + " of " + have.total;
+      art.appendChild(owned); card.classList.add("have");
+      card.title += " \u00b7 " + have.done + " of " + have.total + " downloaded" + (have.elsewhere ? ", from " + have.elsewhere : "");
+    }
     var name = document.createElement("div"); name.className = "pick-name"; name.textContent = item.title;
-    var info = document.createElement("div"); info.className = "pick-info"; info.textContent = item.info || " ";
+    var info = document.createElement("div"); info.className = "pick-info"; info.textContent = (have && have.elsewhere ? "from " + have.elsewhere : item.info) || " ";
     card.appendChild(art); card.appendChild(name); card.appendChild(info);
     var tick = document.createElement("span"); tick.className = "ticked"; tick.textContent = "\u2713"; art.appendChild(tick);
     var more = document.createElement("span"); more.className = "pick-more"; more.textContent = "What it has"; more.setAttribute("role", "button");
@@ -3684,11 +3698,15 @@ _TOOLS_HTML = """<!DOCTYPE html>
     take.disabled = !urls.length;
     take.textContent = urls.length ? "Download all " + urls.length + " in full" : "Download them in full";
     document.getElementById("pick-clear").classList.toggle("hidden", !urls.length);
-    document.getElementById("pick-select-all").classList.toggle("hidden", !shown.length);
+    var fresh = document.querySelectorAll("#pick-results .pick-card:not(.have)").length;
+    var every = document.getElementById("pick-select-all");
+    every.classList.toggle("hidden", !fresh);
+    document.getElementById("pick-owned").textContent = fresh < shown.length ? "(" + (shown.length - fresh) + " here)" : "";
+    every.textContent = fresh < shown.length ? "Select the " + fresh + " I don't have" : "Select all shown";
   }
   document.getElementById("pick-select-all").addEventListener("click", function () {
     var site = document.getElementById("pick-site").value;
-    document.querySelectorAll("#pick-results .pick-card").forEach(function (card) {
+    document.querySelectorAll("#pick-results .pick-card:not(.have)").forEach(function (card) {
       pick.basket[card.getAttribute("data-url")] = { title: card.title, site: site };
     });
     pickBasket();
@@ -3705,6 +3723,15 @@ _TOOLS_HTML = """<!DOCTYPE html>
     }).catch(function (e) { pickNote("Could not start the downloads: " + e.message); })
       .then(function () { busy(btn, false); pickBasket(); });
   });
+  (function () {
+    var box = document.getElementById("pick-new"), grid = document.getElementById("pick-results");
+    try { box.checked = localStorage.getItem("lncrawl_pick_new") === "1"; } catch (e) {}
+    grid.classList.toggle("only-new", box.checked);
+    box.addEventListener("change", function () {
+      grid.classList.toggle("only-new", box.checked);
+      try { localStorage.setItem("lncrawl_pick_new", box.checked ? "1" : ""); } catch (e) {}
+    });
+  })();
   function pickCount() {
     document.querySelectorAll("#pick-list label").forEach(function (label) {
       var box = label.querySelector("input");
