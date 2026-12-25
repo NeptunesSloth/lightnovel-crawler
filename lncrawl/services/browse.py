@@ -6,7 +6,8 @@ nothing to the library; a series is added when something of it is asked for.
 """
 
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Optional
+import re
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
@@ -15,8 +16,9 @@ import sqlmodel as sq
 from ..context import ctx
 from ..core import Novel as CrawlerNovel
 from ..core.request_budget import CrawlTimeoutError, request_budget
-from ..dao import Chapter, User
+from ..dao import Chapter, Novel, User
 from ..exceptions import AbortedException
+from ..utils.text_tools import normalize
 
 KINDS = ("anime", "movies", "manga", "novels")
 
@@ -92,6 +94,61 @@ def _have(url: str) -> Optional[Dict[str, Any]]:
     return {"id": novel.id, "downloaded": sorted(done)}
 
 
+def _name(title: str) -> str:
+    """A title as compared between sites: its letters and numbers, in any script."""
+    return re.sub(r"[\W_]+", "", normalize(title or ""))
+
+
+def _shelf(novel: Novel) -> str:
+    """Whether a title is to watch, a comic or to read: a comic is not its novel."""
+    if novel.manga:
+        return "manga"
+    tags = {str(tag).lower() for tag in novel.tags or []}
+    if tags & {"anime", "movie", "tv show"}:
+        return "video"
+    return "" if tags & {"music", "audiobook", "podcast"} else "novels"
+
+
+def _owned(found: List[Dict[str, Any]], kind: str) -> List[Dict[str, Any]]:
+    """``found`` with ``have`` on what the library has: from this site, or by name from another."""
+    shelf = kind if kind in ("manga", "novels") else "video"
+    by_url: Dict[str, Novel] = {}
+    by_name: Dict[str, List[Novel]] = {}
+    with ctx.db.session() as sess:
+        for novel in sess.exec(sq.select(Novel)).all():
+            by_url[novel.url] = novel
+            if _shelf(novel) == shelf:
+                others = (novel.extra or {}).get("alt_titles") or []
+                for name in {_name(str(title)) for title in (novel.title, *others)} - {""}:
+                    by_name.setdefault(name, []).append(novel)
+        matched: List[List[Novel]] = []
+        for item in found:
+            same = by_url.get(item["url"])
+            matched.append([same] if same else by_name.get(_name(item["title"]), []))
+        ids = {novel.id for novels in matched for novel in novels}
+        counts: Dict[str, Tuple[int, int]] = {}
+        if ids:
+            rows = sess.exec(
+                sq.select(
+                    Chapter.novel_id,
+                    sq.func.count(),
+                    sq.func.sum(sq.case((sq.col(Chapter.is_done).is_(True), 1), else_=0)),
+                )
+                .where(sq.col(Chapter.novel_id).in_(ids))
+                .group_by(sq.col(Chapter.novel_id))
+            ).all()
+            counts = {novel_id: (int(done or 0), int(total)) for novel_id, total, done in rows}
+    for item, novels in zip(found, matched):
+        item["have"] = None
+        if novels:
+            # of several copies, the one with the most of it
+            best = max(novels, key=lambda novel: counts.get(novel.id, (0, 0)))
+            done, total = counts.get(best.id, (0, 0))
+            elsewhere = "" if best.url == item["url"] else best.domain
+            item["have"] = {"done": done, "total": total, "elsewhere": elsewhere}
+    return found
+
+
 def kind_of(crawler: Any, kind: str) -> str:
     """``kind`` as the site names it ("manhwa" -> "Manhwa"); refused if the site has no such list."""
     if not kind:
@@ -116,6 +173,7 @@ def popular(user_id: str, site: str, page: int = 1, kind: str = "") -> List[Dict
                 raise ValueError(f"{domain} has no list of what is popular: search it by title")
             crawler.only_kind = kind_of(crawler, kind)
             items = crawler.browse(max(1, int(page)))
+            shelf = _kind(crawler)
     found: List[Dict[str, Any]] = []
     for item in items:
         url = str(item.get("url") or "")
@@ -127,10 +185,9 @@ def popular(user_id: str, site: str, page: int = 1, kind: str = "") -> List[Dict
                 "url": url,
                 "info": str(item.get("info") or ""),
                 "cover": str(item.get("cover") or ""),
-                "in_library": ctx.novels.find_by_url(url) is not None,
             }
         )
-    return found
+    return _owned(found, shelf)
 
 
 def search(user_id: str, site: str, query: str) -> List[Dict[str, Any]]:
@@ -142,17 +199,15 @@ def search(user_id: str, site: str, query: str) -> List[Dict[str, Any]]:
         results = ctx.crawler.search_novel(user_id=user_id, query=query, domain=domain)
     found: List[Dict[str, Any]] = []
     for result in list(results)[:RESULTS_MOST]:
-        have = ctx.novels.find_by_url(result.url)
         found.append(
             {
                 "title": result.title,
                 "url": result.url,
                 "info": result.info or "",
                 "cover": str(result.get("cover") or ""),
-                "in_library": have is not None,
             }
         )
-    return found
+    return _owned(found, _kind(ctx.sources.get_crawler(domain)))
 
 
 COVER_MOST = 4_000_000
